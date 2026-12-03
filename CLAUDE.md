@@ -1,0 +1,89 @@
+# CLAUDE.md: Bandstand Private Events app
+
+Handoff notes for anyone (human or Claude) picking up this repo. Update the "Change log" at the bottom whenever a piece of work is finished.
+
+## The Bandstand app family (read first)
+
+Three apps for Bandstand Brew Works ("Where Community Gathers"). They are maintained by Darby Langworthy, a co-founder. Each app has its own repo under `github.com/bandstandbrewworks` and its own Vercel project.
+
+| App | Repo | Address | Stack | Supabase project | Accent |
+|---|---|---|---|---|---|
+| Private Events (replaces Tripleseat) | `bandstand-events` | events.bandstandbrewworks.com | Static HTML/JS + Vercel serverless `api/` | memberships project (`ulilflftnpyqzcgspfyg`) | copper `#a85a26` |
+| Distribution (kegs, orders, commissions) | `bandstand-distribution` | distribution.bandstandbrewworks.com | Next.js (JS) | its own project (`qygkpeteynryfrkqdwtx`) | green `#1f6b4f` |
+| Membership Manager + Live Music | `bandstand-memberships` | members.bandstandbrewworks.com | Next.js (TypeScript) | `ulilflftnpyqzcgspfyg` | purple `#6b4c9a` |
+
+The older `*.vercel.app` addresses still work, but the custom domains are canonical.
+
+**Shared conventions**
+- **One design system across all three apps.** Left sidebar, a big app-name header (PRIVATE EVENTS / DISTRIBUTION / LIVE MUSIC), cards, in-app confirm dialogs (never `window.confirm`), and a per-app accent color plus tab icon. Keep new UI consistent with it.
+- **Reports use one shared exporter, `makeReportExporter`.** It is built on exceljs and jspdf-autotable and downloads Excel and PDF:
+  - distribution and memberships: `lib/reportExport.js`
+  - events: `public/report-export.js`, with the libraries in `public/vendor/`
+- **The memberships app is the Google hub.** The other apps call its endpoints for Google Calendar sync and Gmail.
+  - Calendars: Live Music (bookings), Private Events (events and house events), and Bandstand Deliveries (distribution).
+  - Events have fixed calendar event IDs (`pe…`, `he…`, `dl…` plus hex), so a resync updates the existing event instead of duplicating it.
+- **Database automation runs inside Supabase.** pg_net triggers and pg_cron jobs call app endpoints. They authenticate with shared secrets kept in DB secret tables (`private_event_secrets` / `app_secrets`) and in Vercel env vars.
+- **Access control uses security-definer RPCs.** They are gated by `is_admin`, `has_events_access`, `has_music_access` and `pe_hook_secret_ok`. Staff roles are in `staff_roles` (`role`, `events_access`, `music_access`).
+- **House events and live music are information only on the events calendar.** They never block a booking; Darby was explicit about this.
+- **The Monday weekly summary email** goes out Monday at 8am ET (pg_cron `pe-weekly-summary`, `0 13 * * 1` UTC). It covers events, live music and distribution numbers. The sender is the events app's `api/weekly-summary.js`, which pulls distribution numbers from distribution's `/api/summary/weekly`.
+
+**Rules for working on these repos**
+- **Secrets never go in git.** Put them in Vercel env vars or the DB secret tables. Don't read or decrypt the memberships Vercel env vars; that was denied earlier.
+- **Migrations live in `supabase/migrations/`.** Apply them in filename order before deploying code that depends on them. The live DB is ahead of any `schema.sql` file.
+- **Work on a feature branch and open a PR.** Darby reviews and merges. PRs are created with `gh api repos/.../pulls` because GraphQL `gh pr create` is blocked in Claude sessions.
+- **Test before opening a PR.** Use the local Playwright harnesses with a mocked Supabase. Build with `NEXT_PUBLIC_SUPABASE_URL=https://mock.supabase.co` so the mock routes match.
+- **Write in Darby's voice.** Emails Darby sends follow the `my-writing-style` skill (direct, warm, no em-dashes).
+
+---
+
+## This app: Private Events
+
+The staff app replaces Tripleseat for private events.
+
+**Pages**
+- `/` (`public/index.html` + `public/app.js`): the staff app:
+  - pipeline (Lead → Proposal Sent → Booked …)
+  - calendar with room/space conflict checks
+  - proposals, BEOs, contracts, payments
+  - reports, settings
+- `/inquiry`: the public website inquiry form. Each submission becomes a Lead.
+- `/proposal?t=…`: the client's private proposal page (review, sign, then pay via the Toast invoice link).
+- `beo.html`: the clean, printable BEO page.
+
+**Front-end files (`public/`)**
+- `core.js`: Supabase client and helpers.
+- `app.js`: main UI and state. App state `S` is initialised here, and other scripts rely on it.
+- `house.js`: house events and live music on the calendar (information only).
+- `reports.js` + `report-export.js`: reports with date ranges and Excel/PDF downloads. Report constants are prefixed (`REP_BOOKED` …) to avoid clashing with app.js globals.
+- `mail.js`: client email threads (two-way via the memberships Gmail endpoints), templates, document library.
+- `import.js`: the one-time Tripleseat import.
+
+**Serverless functions (`api/`)**
+- `lead-notify.js`: new-lead notification.
+- `beo-reminder.js`: BEO reminders.
+- `weekly-summary.js`: the Monday summary email. There's a Preview and an "Email me a test" button in Settings → Weekly summary. Admins can trigger it; the cron hook uses `WEEKLY_SUMMARY_SECRET`.
+- `_lib/mail.js`: sending.
+
+**Build:** `node scripts/build.mjs` writes to `dist/`. `vercel.json` sets the build and the function config.
+
+**Data:** the `private_events` and `private_event_settings` tables, plus email/document/house-event tables, all in the memberships Supabase project. Migrations are in `supabase/migrations/` (2026-11-17 onward). The latest are `20261125_house_events.sql` and `20261125b_weekly_summary.sql`, which add `weekly_summary_log`, the `pe_weekly_summary_*` functions and the cron job.
+
+**Env vars (names only)**
+- Supabase: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`
+- Addresses: `APP_URL` (= https://events.bandstandbrewworks.com), `MEMBERSHIPS_URL` / `MEMBERS_APP_URL`, `DISTRIBUTION_URL`
+- Shared secrets: `MEMBERSHIPS_MAIL_SECRET`, `LEAD_HOOK_SECRET`, `WEEKLY_SUMMARY_SECRET`
+- Email: `RESEND_API_KEY`, `RESEND_FROM`, `EMAIL_FROM_NAME`, `SMTP_*`
+
+**Testing:** a Playwright harness serves `dist/` against a mocked Supabase (`mock.js`, plus `mock_house.js` for house events). It lived in the session workspace, not this repo, so recreate it if needed: route `https://mock.supabase.co/**` to fixture JSON and screenshot each view.
+
+**Gotchas we've hit**
+- Script load order matters. `house.js` once touched `S` before `app.js` defined it, so state init now lives in app.js.
+- Global `const` names collide across the plain scripts. Prefix new globals.
+- When retheming, don't write self-referencing CSS vars (`--ink: var(--ink)`).
+
+## Change log
+- PR #1: big PRIVATE EVENTS header, copper stripe and icon.
+- PR #2: reports with date ranges, more reports, Excel/PDF.
+- PR #3: house events and live music shown on the calendar, information only (never blocking).
+- PR #4: Monday weekly summary email (events, live music, distribution).
+- Custom domain events.bandstandbrewworks.com, with `APP_URL` updated.
