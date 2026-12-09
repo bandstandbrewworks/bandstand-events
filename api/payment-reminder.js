@@ -180,7 +180,9 @@ module.exports = async (req, res) => {
     if (kind === 'proposal') {
       if (!proposalUrl) return res.status(400).json({ error: 'Save the event first so it has a proposal link.' });
       email = proposalEmail(ev, cfg, C, proposalUrl);
-      line = `Proposal emailed to ${to}.`;
+      const t = C.totals(ev), withPay = !!C.safeUrl((ev.toast || {}).invoiceUrl) && t.total > 0 && !t.depositMet;
+      line = withPay ? `Proposal with the deposit payment link emailed to ${to}.` : `Proposal emailed to ${to}.`;
+      if (withPay) stamp = 'link'; // the deposit link went out with the proposal
     } else {
       if (!C.safeUrl((ev.toast || {}).invoiceUrl)) return res.status(400).json({ error: 'Add the Toast invoice link first (it must start with https://).' });
       const d = amountDue(ev, cfg, C);
