@@ -779,6 +779,14 @@ function bpPayForm(ev,t,ro){
       <div class="f wide"><label for="pay-note">Note</label><input type="text" id="pay-note" name="note" placeholder="Check #, POS check #" ${ro}></div>
     </div><div class="row" style="margin-top:10px"><button class="btn primary" type="submit" ${ro}>Record payment</button><button class="btn" type="button" data-act="bp-pay-close">Cancel</button></div></form>`;
 }
+function bpLinkFields(tt,ro){
+  return `<div class="bp-sub"><p class="muted" style="margin:0 0 10px;font-size:13px">In Toast Web: <b>Finance › Payments › Customer invoices</b>. Create the invoice with the deposit and balance in its payment schedule, then click <b>Copy link to payment page</b>. <button class="link" data-act="copy-toast">Copy event details for the invoice</button></p>
+      <div class="fields"><div class="f"><label for="f-toast-invoiceNumber">Invoice #</label><input type="text" id="f-toast-invoiceNumber" data-bind="toast.invoiceNumber" value="${esc(tt.invoiceNumber||'')}" ${ro}></div>
+      <div class="f" style="grid-column:span 2"><label for="f-toast-invoiceUrl">Invoice payment link</label><input type="text" id="f-toast-invoiceUrl" data-bind="toast.invoiceUrl" placeholder="https://…" value="${esc(tt.invoiceUrl||'')}" ${ro}></div></div>
+      ${tt.invoiceUrl&&!safeUrl(tt.invoiceUrl)?'<p class="flag" style="display:inline-block">The link must start with https://</p>':''}
+      ${S.toastText!=null?`<textarea readonly style="margin-top:10px;min-height:160px;font-family:ui-monospace,monospace;font-size:12px" aria-label="Invoice details">${esc(S.toastText)}</textarea>`:''}
+      ${S.bpEditLink?'<div class="row" style="margin-top:8px"><button class="btn" data-act="bp-link-done">Done</button></div>':''}</div>`;
+}
 function bpMoneyStep(ev,t,st,ro,which){
   const isDep=which==='deposit',amt=isDep?st.owedDeposit:st.owedBalance,tt=st.tt;
   const sentAt=isDep?tt.linkSentAt:tt.balanceLinkSentAt;
@@ -786,12 +794,7 @@ function bpMoneyStep(ev,t,st,ro,which){
   const chk=(ok,now,label)=>`<div class="bp-chk ${ok?'ok':now?'now':''}"><b>${ok?'Done':now?'Now':'Then'}</b>${label}</div>`;
   const linkNow=!st.link,emailNow=st.link&&!sentAt;
   return `<div class="bp-checks">${chk(!!st.link,linkNow,st.link?`Toast invoice${tt.invoiceNumber?' #'+esc(tt.invoiceNumber):''} linked`:'Link the Toast invoice')}${chk(!!sentAt,emailNow,sentAt?`Link emailed ${esc(fmtShort(sentAt.slice(0,10)))}`:'Email the link')}${chk(false,st.link&&!!sentAt,ms.length?'Record the payment':'Wait for payment')}</div>
-    ${!st.link||S.bpEditLink?`<div class="bp-sub"><p class="muted" style="margin:0 0 10px;font-size:13px">In Toast Web: <b>Finance › Payments › Customer invoices</b>. Create the invoice with the deposit and balance in its payment schedule, then click <b>Copy link to payment page</b>. <button class="link" data-act="copy-toast">Copy event details for the invoice</button></p>
-      <div class="fields"><div class="f"><label for="f-toast-invoiceNumber">Invoice #</label><input type="text" id="f-toast-invoiceNumber" data-bind="toast.invoiceNumber" value="${esc(tt.invoiceNumber||'')}" ${ro}></div>
-      <div class="f" style="grid-column:span 2"><label for="f-toast-invoiceUrl">Invoice payment link</label><input type="text" id="f-toast-invoiceUrl" data-bind="toast.invoiceUrl" placeholder="https://…" value="${esc(tt.invoiceUrl||'')}" ${ro}></div></div>
-      ${tt.invoiceUrl&&!safeUrl(tt.invoiceUrl)?'<p class="flag" style="display:inline-block">The link must start with https://</p>':''}
-      ${S.toastText!=null?`<textarea readonly style="margin-top:10px;min-height:160px;font-family:ui-monospace,monospace;font-size:12px" aria-label="Invoice details">${esc(S.toastText)}</textarea>`:''}
-      ${S.bpEditLink?'<div class="row" style="margin-top:8px"><button class="btn" data-act="bp-link-done">Done</button></div>':''}</div>`:''}
+    ${!st.link||S.bpEditLink?bpLinkFields(tt,ro):''}
     ${ms.length?`<div class="bp-match" id="bp-matches">${ms.map(p=>`<div class="bp-match-row"><div><b>Toast payment found: ${money(p.amt)} on ${esc(fmtShort(p.business_date))}</b><div class="muted" style="font-size:13px">${esc(p.email||p.tab_name||'Online payment')} · ${esc(p.source||'')}${p.check_no?' · check #'+esc(p.check_no):''}. Matches ${[p.amtHit?'the amount due':'',p.emailHit?'the client’s email':''].filter(Boolean).join(' and ')}.${num(p.tip)?' Tip '+money(p.tip)+' not counted.':''}</div></div><button class="btn primary" data-act="toast-pay-record" data-tpid="${esc(p.payment_id)}" ${ro}>Record ${isDep?'deposit':'payment'}</button></div>`).join('')}</div>`:''}
     ${bpPreviewBox(ev,ro)}
     ${bpPayForm(ev,t,ro)}
@@ -805,9 +808,11 @@ function tabContract(ev,t){
   const mark=(i,done)=>`<span class="bp-mark ${done?'done':i===st.cur?'cur':''}" aria-hidden="true">${done?'✓':i+1}</span>`;
   const steps=[
     {title:'Proposal sent',done:st.done[0],sum:c.sentAt?fmtTS(c.sentAt):'',body:()=>`<p style="margin:0">Email ${esc(first)} the proposal. They review it, sign and pay from one private link.</p>
+      ${st.link&&!S.bpEditLink?`<p class="muted" style="margin:0;font-size:13px">Toast invoice${st.tt.invoiceNumber?' #'+esc(st.tt.invoiceNumber):''} is linked, so the proposal has a <b>Pay</b> button. <button class="link" data-act="bp-link-edit">Change link</button></p>`:S.bpEditLink?bpLinkFields(st.tt,ro):`<button class="link" data-act="bp-link-edit" ${ro}>Add the Toast invoice link now (adds a Pay button to the proposal)</button>`}
       ${bpPreviewBox(ev,ro)}
       <div class="bp-links">${st.hasEmail&&!S.payPreview?`<button class="btn primary" data-act="bp-preview" data-kind="proposal" ${ro}>Email proposal…</button>`:''}<button class="link" data-act="mark-sent" ${ro}>Sent it another way? Mark as sent</button><button class="link" data-act="tab" data-tab="client">Preview what ${esc(first)} sees</button></div>`},
     {title:'Contract signed',done:st.done[1],sum:c.signedAt?`${esc(c.signedName)} · ${fmtTS(c.signedAt)}`:'',body:()=>`<p style="margin:0">${esc(first)} signs online at the proposal link. Nothing to do until then.</p>
+      ${st.link&&!S.bpEditLink?`<p class="muted" style="margin:0;font-size:13px">Toast invoice${st.tt.invoiceNumber?' #'+esc(st.tt.invoiceNumber):''} is linked, so the proposal has a <b>Pay</b> button. <button class="link" data-act="bp-link-edit">Change link</button></p>`:S.bpEditLink?bpLinkFields(st.tt,ro):`<button class="link" data-act="bp-link-edit" ${ro}>Add the Toast invoice link now (adds a Pay button to the proposal)</button>`}
       <div class="bp-links"><button class="link" data-act="copy-link">Copy proposal link</button><button class="link" data-act="bp-preview" data-kind="proposal" ${ro}>Email the proposal again</button><button class="link" data-act="tab" data-tab="client">Signed on paper? Record it</button></div>`},
     {title:`Deposit: ${money(t.depositDue)}`,done:st.done[2],sum:st.done[2]?`${money(Math.min(t.paid,t.depositDue))} received`:'',body:()=>bpMoneyStep(ev,t,st,ro,'deposit'),
       wait:`${num(ev.depositPct)}% of the total, due when the contract is signed.`},
