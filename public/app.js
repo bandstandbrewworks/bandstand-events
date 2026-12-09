@@ -779,7 +779,7 @@ function tabContract(ev,t){
     <div class="f" style="margin-top:16px"><label for="prop-email">Proposal email (copy into your email)</label><textarea id="prop-email" readonly style="min-height:150px">${esc(email)}</textarea><div><button class="btn sm" data-act="copy-email">Copy email</button></div></div>
   </div>
   <div class="panel"><h3>Toast invoice</h3>
-    <p class="muted" style="margin:0 0 12px;font-size:13px">Cards are charged through Toast, so the money and the reporting stay in your POS. In Toast Web, go to <b>Payments › Payment methods › Customer invoices</b>, create the invoice and add a deposit request. Paste its link here and the client’s Pay button opens it.</p>
+    <p class="muted" style="margin:0 0 12px;font-size:13px">Cards are charged through Toast, so the money and the reporting stay in your POS. In Toast Web, go to <b>Finance › Payments › Customer invoices</b>, create the invoice with a deposit in its payment schedule, then use <b>Copy link to payment page</b> and paste the link here and the client’s Pay button opens it.</p>
     <div class="fields">
       <div class="f"><label for="f-toast-invoiceNumber">Invoice #</label><input type="text" id="f-toast-invoiceNumber" data-bind="toast.invoiceNumber" value="${esc(toastOf(ev).invoiceNumber)}" ${ro}></div>
       <div class="f" style="grid-column:span 2"><label for="f-toast-invoiceUrl">Invoice payment link</label><input type="text" id="f-toast-invoiceUrl" data-bind="toast.invoiceUrl" placeholder="https://…" value="${esc(toastOf(ev).invoiceUrl)}" ${ro}></div>
