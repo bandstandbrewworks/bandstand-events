@@ -62,7 +62,10 @@ The staff app replaces Tripleseat for private events.
 - `lead-notify.js`: new-lead notification.
 - `beo-reminder.js`: BEO reminders.
 - `weekly-summary.js`: the Monday summary email. There's a Preview and an "Email me a test" button in Settings → Weekly summary. Admins can trigger it; the cron hook uses `WEEKLY_SUMMARY_SECRET`.
+- `payment-reminder.js`: client payment emails for Toast invoices. Staff path (Bearer): `{id, preview}` previews or sends the payment link and stamps `toast.linkSentAt`. Hook path (daily pg_cron `pe-pay-reminders`, 14:15 UTC, `x-hook-secret` = lead hook secret): one deposit reminder `payReminderDays` after the link if the deposit is still open, and one balance reminder when the balance due date is `payReminderDays` away. Stamps `payReminders.deposit` / `.balance` and logs to activity via `pe_payreminder_done`. Amounts use `core.js` `totals()`. Settings: `payReminderOn` (default off until Darby turns it on), `payReminderDays` (3).
 - `_lib/mail.js`: sending.
+
+**Toast payments:** the Contract & payments tab shows "Payments from Toast": online payments from the nightly Toast export (`pe_toast_payment_candidates`, reading `toast_export_rows` that the memberships app imports) that match the amount due and/or the client's email since the link went out. Staff click Record; the payment keeps `toastPaymentId` so it can't be matched twice. Matching is suggestion-only until we've seen how a real Toast invoice payment looks in the export.
 
 **Build:** `node scripts/build.mjs` writes to `dist/`. `vercel.json` sets the build and the function config.
 
@@ -87,3 +90,4 @@ The staff app replaces Tripleseat for private events.
 - PR #3: house events and live music shown on the calendar, information only (never blocking).
 - PR #4: Monday weekly summary email (events, live music, distribution).
 - Custom domain events.bandstandbrewworks.com, with `APP_URL` updated.
+- Toast payment flow: payment-link email with preview, daily deposit/balance reminders (off by default), and Toast payment matching on the Contract & payments tab. Migration `20261209_toast_payments.sql` (applied; `pay_reminder_url` secret row inserted).
