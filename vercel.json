@@ -87,6 +87,10 @@
     "api/weekly-summary.js": {
       "includeFiles": "public/core.js",
       "maxDuration": 60
+    },
+    "api/payment-reminder.js": {
+      "includeFiles": "public/core.js",
+      "maxDuration": 60
     }
   }
 }

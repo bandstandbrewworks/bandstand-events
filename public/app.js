@@ -36,7 +36,7 @@ const DEFAULT_CONFIG={
   autoReplySubject:'Thanks for reaching out to Bandstand Brew Works!',
   autoReplyBody:"Hi {first_name},\n\nThank you for reaching out to Bandstand Brew Works about your {event_type} on {date}! We received your request for {guests} guests, and our events team will be in touch within one business day to talk through spaces, menus and availability.\n\nIf you have questions in the meantime, just reply to this email.\n\nCheers,\nThe Bandstand Brew Works events team\n3922 Main St, Warrensburg, NY\nWhere Community Gathers",
   leadAlertTo:'erin@bandstandbrewworks.com', replyTo:'erin@bandstandbrewworks.com',
-  beoReminderOn:true, beoReminderHours:36,
+  beoReminderOn:true, beoReminderHours:36, payReminderOn:false, payReminderDays:3,
   beoReminderTo:'erin@bandstandbrewworks.com, deane@bandstandbrewworks.com, adam@bandstandbrewworks.com, laurie@bandstandbrewworks.com, darby@bandstandbrewworks.com',
   weeklySummaryOn:true,
   weeklySummaryTo:'erin@bandstandbrewworks.com, deane@bandstandbrewworks.com, adam@bandstandbrewworks.com, laurie@bandstandbrewworks.com, darby@bandstandbrewworks.com',
@@ -696,6 +696,71 @@ function tabBEO(ev,t){
     </div>
   </div>`;
 }
+/* ---------- Toast invoice payments: payment-link email, reminders, and matches from the Toast export ---------- */
+function payLinkBlock(ev,t,ro){
+  const tt=toastOf(ev),pr=ev.payReminders||{},ok=safeUrl(tt.invoiceUrl)&&/@/.test(ev.client.email||'');
+  const owed=t.total>0&&(!t.depositMet||t.balance>0.005);
+  const lines=[];
+  if(tt.linkSentAt)lines.push(`Payment link emailed ${esc(fmtTS(tt.linkSentAt))}.`);
+  if(pr.deposit)lines.push(`Deposit reminder sent ${esc(fmtTS(pr.deposit))}.`);
+  if(pr.balance)lines.push(`Balance reminder sent ${esc(fmtTS(pr.balance))}.`);
+  const auto=S.config.payReminderOn===true?`Reminders are on: if the deposit is still open ${num(S.config.payReminderDays||3)} days after the link goes out, or the balance is due within ${num(S.config.payReminderDays||3)} days, the client gets one reminder.`:'Automatic reminders are off (Settings › Payment reminders).';
+  return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+    ${S.payPreview&&S.payPreview.id===ev.id?`<div class="f"><label>Email to ${esc(S.payPreview.to)} · ${esc(S.payPreview.subject)}</label><textarea readonly style="min-height:220px">${esc(S.payPreview.text)}</textarea></div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-act="pay-link-send" ${ro||S.payLinkBusy?'disabled':''}>${S.payLinkBusy==='send'?'Sending…':'Send this email'}</button><button class="btn" data-act="pay-link-cancel">Cancel</button></div>`
+    :`<div class="row"><button class="btn primary" data-act="pay-link-preview" ${ro||!ok||!owed||S.payLinkBusy?'disabled':''}>${S.payLinkBusy==='preview'?'Loading…':tt.linkSentAt?'Email payment link again…':'Email payment link to client…'}</button></div>
+    ${!safeUrl(tt.invoiceUrl)?'<p class="muted" style="font-size:12px;margin:8px 0 0">Paste the invoice link above to email it.</p>':!/@/.test(ev.client.email||'')?'<p class="muted" style="font-size:12px;margin:8px 0 0">Add the client’s email address to send the link.</p>':!owed?'<p class="muted" style="font-size:12px;margin:8px 0 0">Nothing is due right now.</p>':''}`}
+    <p class="muted" style="font-size:12px;margin:8px 0 0">${lines.join(' ')} ${auto}</p>
+  </div>`;
+}
+// Online Toast payments (from the nightly export) that look like they belong to this event.
+function toastMatches(ev,t){
+  if(!Array.isArray(S.toastPays)||!safeUrl(toastOf(ev).invoiceUrl))return [];
+  const used=new Set((ev.payments||[]).map(p=>p.toastPaymentId).filter(Boolean));
+  const usedElsewhere=S.toastPaysUsed||new Set();
+  const email=String(ev.client.email||'').trim().toLowerCase();
+  const owe=[!t.depositMet?r2(t.depositDue-t.paid):null,t.balance>0.005?t.balance:null].filter(x=>x!=null);
+  const since=(toastOf(ev).linkSentAt||'').slice(0,10)||addDays(todayISO(),-60);
+  return S.toastPays.filter(p=>!used.has(p.payment_id)&&!usedElsewhere.has(p.payment_id)&&p.business_date>=addDays(since,-1)).map(p=>{
+    const amt=r2(num(p.amount)),emailHit=!!email&&p.email===email,amtHit=owe.some(o=>Math.abs(o-amt)<0.01);
+    return Object.assign({},p,{amt,emailHit,amtHit});
+  }).filter(p=>p.emailHit||p.amtHit).sort((a,b)=>(b.emailHit+b.amtHit)-(a.emailHit+a.amtHit));
+}
+function toastPaysBlock(ev,t,ro){
+  if(!safeUrl(toastOf(ev).invoiceUrl))return '';
+  if(S.toastPays===undefined){loadToastPays();return '';}
+  if(S.toastPays===null)return '';
+  const ms=toastMatches(ev,t);
+  if(!ms.length)return `<div class="panel" style="grid-column:1/-1"><h3>Payments from Toast</h3><p class="muted" style="margin:0;font-size:13px">No matching Toast payment yet. Toast sends yesterday’s payments overnight, so an invoice paid today shows up here tomorrow morning.</p></div>`;
+  return `<div class="panel" style="grid-column:1/-1;border-left:3px solid var(--accent)"><h3>Payments from Toast</h3>
+    <p class="muted" style="margin:0 0 10px;font-size:13px">These online Toast payments look like they belong to this event. Check and record the right one so the balance and status update.</p>
+    <div class="tbl-wrap"><table><thead><tr><th>Toast date</th><th>Paid by</th><th>Why it matches</th><th class="num">Amount</th><th class="num">Tip</th><th></th></tr></thead><tbody>
+    ${ms.map(p=>`<tr><td>${esc(fmtShort(p.business_date))}</td><td>${esc(p.email||p.tab_name||'—')}<div class="muted" style="font-size:12px">${esc(p.source||'')} ${esc(p.pay_type||'')}${p.check_no?' · check #'+esc(p.check_no):''}</div></td><td>${[p.amtHit?'amount due':'',p.emailHit?'client email':''].filter(Boolean).join(' + ')}</td><td class="num">${money(p.amt)}</td><td class="num">${num(p.tip)?money(p.tip):'—'}</td><td class="num"><button class="btn sm primary" data-act="toast-pay-record" data-tpid="${esc(p.payment_id)}" ${ro}>Record</button></td></tr>`).join('')}
+    </tbody></table></div></div>`;
+}
+async function loadToastPays(){
+  if(S.toastPaysLoading)return;S.toastPaysLoading=true;
+  try{
+    const {data,error}=await sb.rpc('pe_toast_payment_candidates',{p_since:addDays(todayISO(),-120)});
+    S.toastPays=error?null:(data||[]);
+    const used=new Set();S.events.forEach(e=>(e.payments||[]).forEach(p=>p.toastPaymentId&&used.add(p.toastPaymentId)));S.toastPaysUsed=used;
+  }catch(e){S.toastPays=null;}
+  S.toastPaysLoading=false;scheduleRender();
+}
+async function payLink(id,preview){
+  if(S.payLinkBusy)return;
+  S.payLinkBusy=preview?'preview':'send';render();
+  try{
+    await (chains['ev:'+id]||Promise.resolve());
+    const {data:{session}}=await sb.auth.getSession();
+    const r=await fetch('/api/payment-reminder',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session&&session.access_token||'')},body:JSON.stringify({id,preview:!!preview})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)toast((preview?'Preview failed: ':'Not sent: ')+(j.error||r.status));
+    else if(preview)S.payPreview={id,to:j.to,subject:j.subject,text:j.text};
+    else{S.payPreview=null;toast(j.line||'Payment link emailed');}
+  }catch(e){toast('Not sent: '+e.message);}
+  S.payLinkBusy=null;render();
+}
 function tabContract(ev,t){
   const ro=S.readOnly?'disabled':'';
   const c=ev.contract||{};
@@ -722,8 +787,9 @@ function tabContract(ev,t){
     ${toastOf(ev).invoiceUrl&&!safeUrl(toastOf(ev).invoiceUrl)?'<p class="flag" style="display:inline-block">The link must start with https://</p>':''}
     <div class="row" style="margin-top:12px"><button class="btn" data-act="copy-toast">Copy details for the Toast invoice</button>${safeUrl(toastOf(ev).invoiceUrl)?`<a class="btn" href="${esc(safeUrl(toastOf(ev).invoiceUrl))}" target="_blank" rel="noopener">Open invoice</a>`:''}</div>
     ${S.toastText!=null?`<textarea readonly style="margin-top:10px;min-height:180px;font-family:ui-monospace,monospace;font-size:12px" aria-label="Invoice details">${esc(S.toastText)}</textarea>`:''}
-    <p class="muted" style="margin:12px 0 0;font-size:12px">When Toast shows a payment, record it below as “Toast invoice (paid online)” so the balance and status update.</p>
+    ${payLinkBlock(ev,t,ro)}
   </div>
+  ${toastPaysBlock(ev,t,ro)}
   <div class="panel" style="grid-column:1/-1"><h3>Payments</h3>
     <div class="totals" style="margin:0 0 14px;max-width:none"><span>Total</span><span>${money(t.total)}</span><span>Deposit due (${num(ev.depositPct)}%)</span><span>${money(t.depositDue)}</span><span>Received</span><span>${money(t.paid)}</span><span class="t">Balance</span><span class="t">${money(t.balance)}</span></div>
     <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Method</th><th class="num">Amount</th><th></th></tr></thead><tbody>
@@ -803,6 +869,12 @@ function renderEmailSettings(d,ro){
     <div class="f"><span class="lbl">Reminder</span><label class="check" for="s-beoReminderOn"><input type="checkbox" id="s-beoReminderOn" data-sbind="beoReminderOn" data-type="bool" ${d.beoReminderOn!==false?'checked':''} ${ro}> Send automatically</label></div>
     <div class="f"><label for="s-beoReminderHours">Hours before the event</label><input class="cell-in" id="s-beoReminderHours" type="number" min="1" max="336" step="1" data-type="num" data-sbind="beoReminderHours" value="${esc(d.beoReminderHours==null?36:d.beoReminderHours)}" ${ro}></div>
     <div class="f wide"><label for="s-beoReminderTo">Send to (separate with commas)</label><textarea id="s-beoReminderTo" data-sbind="beoReminderTo" style="min-height:60px" ${ro}>${esc(d.beoReminderTo||'')}</textarea></div>
+  </div></div>
+  <div class="panel" style="margin-bottom:16px"><h3>Payment reminders</h3>
+  <p class="muted" style="margin-top:0;font-size:13px">For events with a Toast invoice link, the client gets one friendly reminder if the deposit is still open a few days after the payment link was emailed, and one when the balance due date is close. They go out at about 9 AM from the same Gmail account as the lead emails, and each one is logged in the event’s activity. Use <b>Preview email</b> on an event’s Contract &amp; payments tab to see the wording.</p>
+  <div class="fields">
+    <div class="f"><span class="lbl">Reminders</span><label class="check" for="s-payReminderOn"><input type="checkbox" id="s-payReminderOn" data-sbind="payReminderOn" data-type="bool" ${d.payReminderOn===true?'checked':''} ${ro}> Send automatically</label></div>
+    <div class="f"><label for="s-payReminderDays">Days (after the link / before the balance is due)</label><input class="cell-in" id="s-payReminderDays" type="number" min="1" max="30" step="1" data-type="num" data-sbind="payReminderDays" value="${esc(d.payReminderDays==null?3:d.payReminderDays)}" ${ro}></div>
   </div></div>
   <div class="panel" style="margin-bottom:16px"><h3>Weekly summary email</h3>
   <p class="muted" style="margin-top:0;font-size:13px">Every Monday morning (8 AM in winter, 9 AM in summer) the team gets one email covering last week and this week: private events, live music and distribution. It comes from the same account as the lead emails.</p>
@@ -938,6 +1010,12 @@ document.addEventListener('click',e=>{
     case 'mail-test':sendTestMail();break;
     case 'cal-leads':S.calLeads=el.checked;render();break;
     case 'email-beo':emailBeo(S.eventId);break;
+    case 'pay-link-preview':payLink(S.eventId,true);break;
+    case 'pay-link-send':payLink(S.eventId,false);break;
+    case 'pay-link-cancel':S.payPreview=null;render();break;
+    case 'toast-pay-record':{const p=(S.toastPays||[]).find(x=>x.payment_id===el.dataset.tpid);if(!p)break;const t0=totals(ev),amt=r2(num(p.amount));
+      mutate(ev.id,x=>{x.payments.push({id:uid(),date:p.business_date,amount:amt,method:'Toast invoice (paid online)',kind:t0.depositMet?'payment':'deposit',note:`Toast payment${p.check_no?' · check #'+p.check_no:''}${num(p.tip)?' · tip '+money(p.tip)+' not included':''}`,toastPaymentId:p.payment_id});autoAdvance(x)},`Recorded Toast payment of ${money(amt)}`);
+      (S.toastPaysUsed=S.toastPaysUsed||new Set()).add(p.payment_id);toast('Payment recorded');break;}
     case 'weekly-preview':weeklySummary('preview');break;
     case 'weekly-test':weeklySummary('test');break;
     case 'rep-xlsx':reportDownload('xlsx',el.dataset.sec);break;
