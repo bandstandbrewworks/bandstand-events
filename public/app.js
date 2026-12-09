@@ -197,7 +197,7 @@ function leadAlertHtml(){
 
 /* ---------- routing ---------- */
 function go(view,id){
-  S.view=view; S.eventId=id||null; S.delArm=false; if(view==='event')markSeen(id); S.beoText=null; S.toastText=null;
+  S.view=view; S.eventId=id||null; S.delArm=false; S.payPreview=null; S.payFormOpen=false; S.bpEditLink=false; if(view==='event')markSeen(id); S.beoText=null; S.toastText=null;
   if(isDraftView(view)) S.draft=clone(S.config);
   if(view==='inquiry') S.inquiryDone=null;
   const h=view==='event'?'event-'+id:view==='customer'?'customer-'+encodeURIComponent(id):view;
@@ -555,7 +555,7 @@ function renderDetail(){
   const ev=S.events.get(S.eventId);
   if(!ev) return `<div class="page-head"><div><h1>Event not found</h1><p>It may have been deleted.</p></div></div><button class="btn" data-act="nav" data-view="pipeline">Back to pipeline</button>`;
   const t=totals(ev), conf=conflicts(ev);
-  const tabs=[['details','Details'],['emails',emailTabLabel(ev)],['proposal','Proposal'],['beo','BEO'],['contract','Contract & payments'],['client','Client view'],['activity','Activity']];
+  const tabs=[['details','Details'],['emails',emailTabLabel(ev)],['proposal','Proposal'],['beo','BEO'],['contract','Booking & payments'],['client','Client view'],['activity','Activity']];
   let banner='';
   if(conf.length){
     const hard=conf.filter(c=>c.hold), q=requestQueue(ev), pos=q.findIndex(e=>e.id===ev.id)+1, first=q[0];
@@ -697,22 +697,6 @@ function tabBEO(ev,t){
   </div>`;
 }
 /* ---------- Toast invoice payments: payment-link email, reminders, and matches from the Toast export ---------- */
-function payLinkBlock(ev,t,ro){
-  const tt=toastOf(ev),pr=ev.payReminders||{},ok=safeUrl(tt.invoiceUrl)&&/@/.test(ev.client.email||'');
-  const owed=t.total>0&&(!t.depositMet||t.balance>0.005);
-  const lines=[];
-  if(tt.linkSentAt)lines.push(`Payment link emailed ${esc(fmtTS(tt.linkSentAt))}.`);
-  if(pr.deposit)lines.push(`Deposit reminder sent ${esc(fmtTS(pr.deposit))}.`);
-  if(pr.balance)lines.push(`Balance reminder sent ${esc(fmtTS(pr.balance))}.`);
-  const auto=S.config.payReminderOn===true?`Reminders are on: if the deposit is still open ${num(S.config.payReminderDays||3)} days after the link goes out, or the balance is due within ${num(S.config.payReminderDays||3)} days, the client gets one reminder.`:'Automatic reminders are off (Settings › Payment reminders).';
-  return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
-    ${S.payPreview&&S.payPreview.id===ev.id?`<div class="f"><label>Email to ${esc(S.payPreview.to)} · ${esc(S.payPreview.subject)}</label><textarea readonly style="min-height:220px">${esc(S.payPreview.text)}</textarea></div>
-      <div class="row" style="margin-top:8px"><button class="btn primary" data-act="pay-link-send" ${ro||S.payLinkBusy?'disabled':''}>${S.payLinkBusy==='send'?'Sending…':'Send this email'}</button><button class="btn" data-act="pay-link-cancel">Cancel</button></div>`
-    :`<div class="row"><button class="btn primary" data-act="pay-link-preview" ${ro||!ok||!owed||S.payLinkBusy?'disabled':''}>${S.payLinkBusy==='preview'?'Loading…':tt.linkSentAt?'Email payment link again…':'Email payment link to client…'}</button></div>
-    ${!safeUrl(tt.invoiceUrl)?'<p class="muted" style="font-size:12px;margin:8px 0 0">Paste the invoice link above to email it.</p>':!/@/.test(ev.client.email||'')?'<p class="muted" style="font-size:12px;margin:8px 0 0">Add the client’s email address to send the link.</p>':!owed?'<p class="muted" style="font-size:12px;margin:8px 0 0">Nothing is due right now.</p>':''}`}
-    <p class="muted" style="font-size:12px;margin:8px 0 0">${lines.join(' ')} ${auto}</p>
-  </div>`;
-}
 // Online Toast payments (from the nightly export) that look like they belong to this event.
 function toastMatches(ev,t){
   if(!Array.isArray(S.toastPays)||!safeUrl(toastOf(ev).invoiceUrl))return [];
@@ -726,18 +710,6 @@ function toastMatches(ev,t){
     return Object.assign({},p,{amt,emailHit,amtHit});
   }).filter(p=>p.emailHit||p.amtHit).sort((a,b)=>(b.emailHit+b.amtHit)-(a.emailHit+a.amtHit));
 }
-function toastPaysBlock(ev,t,ro){
-  if(!safeUrl(toastOf(ev).invoiceUrl))return '';
-  if(S.toastPays===undefined){loadToastPays();return '';}
-  if(S.toastPays===null)return '';
-  const ms=toastMatches(ev,t);
-  if(!ms.length)return `<div class="panel" style="grid-column:1/-1"><h3>Payments from Toast</h3><p class="muted" style="margin:0;font-size:13px">No matching Toast payment yet. Toast sends yesterday’s payments overnight, so an invoice paid today shows up here tomorrow morning.</p></div>`;
-  return `<div class="panel" style="grid-column:1/-1;border-left:3px solid var(--accent)"><h3>Payments from Toast</h3>
-    <p class="muted" style="margin:0 0 10px;font-size:13px">These online Toast payments look like they belong to this event. Check and record the right one so the balance and status update.</p>
-    <div class="tbl-wrap"><table><thead><tr><th>Toast date</th><th>Paid by</th><th>Why it matches</th><th class="num">Amount</th><th class="num">Tip</th><th></th></tr></thead><tbody>
-    ${ms.map(p=>`<tr><td>${esc(fmtShort(p.business_date))}</td><td>${esc(p.email||p.tab_name||'—')}<div class="muted" style="font-size:12px">${esc(p.source||'')} ${esc(p.pay_type||'')}${p.check_no?' · check #'+esc(p.check_no):''}</div></td><td>${[p.amtHit?'amount due':'',p.emailHit?'client email':''].filter(Boolean).join(' + ')}</td><td class="num">${money(p.amt)}</td><td class="num">${num(p.tip)?money(p.tip):'—'}</td><td class="num"><button class="btn sm primary" data-act="toast-pay-record" data-tpid="${esc(p.payment_id)}" ${ro}>Record</button></td></tr>`).join('')}
-    </tbody></table></div></div>`;
-}
 async function loadToastPays(){
   if(S.toastPaysLoading)return;S.toastPaysLoading=true;
   try{
@@ -747,68 +719,128 @@ async function loadToastPays(){
   }catch(e){S.toastPays=null;}
   S.toastPaysLoading=false;scheduleRender();
 }
-async function payLink(id,preview){
+async function payLink(id,preview,kind){
   if(S.payLinkBusy)return;
+  kind=kind||(S.payPreview&&S.payPreview.kind)||'payment';
   S.payLinkBusy=preview?'preview':'send';render();
   try{
     await (chains['ev:'+id]||Promise.resolve());
     const {data:{session}}=await sb.auth.getSession();
-    const r=await fetch('/api/payment-reminder',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session&&session.access_token||'')},body:JSON.stringify({id,preview:!!preview})});
+    const r=await fetch('/api/payment-reminder',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session&&session.access_token||'')},body:JSON.stringify({id,preview:!!preview,kind})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)toast((preview?'Preview failed: ':'Not sent: ')+(j.error||r.status));
-    else if(preview)S.payPreview={id,to:j.to,subject:j.subject,text:j.text};
-    else{S.payPreview=null;toast(j.line||'Payment link emailed');}
+    else if(preview)S.payPreview={id,kind,to:j.to,subject:j.subject,text:j.text};
+    else{
+      S.payPreview=null;toast(j.line||'Email sent');
+      if(kind==='proposal')mutate(id,x=>{x.contract.sentAt=x.contract.sentAt||new Date().toISOString();if(x.status==='Lead')setStatus(x,'Proposal Sent');if(!x.followUp||x.followUp<todayISO())x.followUp=addDays(todayISO(),3)},j.line||'Proposal emailed');
+    }
   }catch(e){toast('Not sent: '+e.message);}
   S.payLinkBusy=null;render();
 }
-function tabContract(ev,t){
-  const ro=S.readOnly?'disabled':'';
-  const c=ev.contract||{};
-  const steps=[
-    [!!c.sentAt,'Proposal sent',c.sentAt?fmtTS(c.sentAt):'Not sent yet'],
-    [!!c.signedAt,'Contract signed',c.signedAt?`${esc(c.signedName)} · ${fmtTS(c.signedAt)}`:'Waiting for client signature'],
-    [t.depositMet,'Deposit paid',t.depositMet?`${money(t.paid)} received`:`${money(t.depositDue)} due at signing`],
-    [t.total>0&&t.balance<=0.005,'Paid in full',t.balance>0.005?`${money(t.balance)} due by ${esc(fmtShort(balanceDueDate(ev)))}`:'No balance']
-  ];
-  const pays=(ev.payments||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-  const email=`Hi ${(ev.client.name||'').split(' ')[0]||'there'},\n\nThanks for thinking of ${S.config.venueName} for ${ev.title}. Your proposal for ${fmtDate(ev.date,true)} (${num(ev.guests)} guests) is ready. The total is ${money(t.total)}, and a ${money(t.depositDue)} deposit holds the date.\n\nYou can review and sign your proposal here: ${clientLink(ev.id)||'[proposal link]'}${safeUrl(toastOf(ev).invoiceUrl)?`\n\nPay the deposit securely through our Toast invoice: ${safeUrl(toastOf(ev).invoiceUrl)}`:''}\n\nWe're holding the date for you for 7 days. Let me know if you have any questions.\n\n${ev.owner||''}\n${S.config.venueName} · ${S.config.tagline||''}`;
-  return `<div class="grid2">
-  <div class="panel"><h3>Booking progress</h3><ol class="steps">${steps.map(([d,l,s],i)=>`<li class="${d?'done':''}"><span class="mark">${d?'✓':i+1}</span><span><b>${l}</b><div class="muted" style="font-size:13px">${s}</div></span></li>`).join('')}</ol>
-    <div class="row" style="margin-top:16px"><button class="btn primary" data-act="mark-sent" ${ro}>${c.sentAt?'Mark sent again':'Mark proposal sent'}</button><button class="btn" data-act="tab" data-tab="client">Preview client view</button>${c.signedAt?`<button class="btn" data-act="unsign" ${ro}>Clear signature</button>`:''}</div>
-    <div class="f" style="margin-top:16px"><label for="client-link">Client proposal link (they review, sign and pay here)</label><div class="row"><input type="text" id="client-link" readonly value="${esc(clientLink(ev.id)||'Saving… reload in a moment')}" style="flex:1;min-width:200px"><button class="btn sm" data-act="copy-link">Copy</button>${clientLink(ev.id)?`<a class="btn sm" href="${esc(clientLink(ev.id))}" target="_blank" rel="noopener">Open</a>`:''}</div></div>
-    <div class="f" style="margin-top:16px"><label for="prop-email">Proposal email (copy into your email)</label><textarea id="prop-email" readonly style="min-height:150px">${esc(email)}</textarea><div><button class="btn sm" data-act="copy-email">Copy email</button></div></div>
-  </div>
-  <div class="panel"><h3>Toast invoice</h3>
-    <p class="muted" style="margin:0 0 12px;font-size:13px">Cards are charged through Toast, so the money and the reporting stay in your POS. In Toast Web, go to <b>Payments › Payment methods › Customer invoices</b>, create the invoice and add a deposit request. Paste its link here and the client’s Pay button opens it.</p>
-    <div class="fields">
-      <div class="f"><label for="f-toast-invoiceNumber">Invoice #</label><input type="text" id="f-toast-invoiceNumber" data-bind="toast.invoiceNumber" value="${esc(toastOf(ev).invoiceNumber)}" ${ro}></div>
-      <div class="f" style="grid-column:span 2"><label for="f-toast-invoiceUrl">Invoice payment link</label><input type="text" id="f-toast-invoiceUrl" data-bind="toast.invoiceUrl" placeholder="https://…" value="${esc(toastOf(ev).invoiceUrl)}" ${ro}></div>
-    </div>
-    ${toastOf(ev).invoiceUrl&&!safeUrl(toastOf(ev).invoiceUrl)?'<p class="flag" style="display:inline-block">The link must start with https://</p>':''}
-    <div class="row" style="margin-top:12px"><button class="btn" data-act="copy-toast">Copy details for the Toast invoice</button>${safeUrl(toastOf(ev).invoiceUrl)?`<a class="btn" href="${esc(safeUrl(toastOf(ev).invoiceUrl))}" target="_blank" rel="noopener">Open invoice</a>`:''}</div>
-    ${S.toastText!=null?`<textarea readonly style="margin-top:10px;min-height:180px;font-family:ui-monospace,monospace;font-size:12px" aria-label="Invoice details">${esc(S.toastText)}</textarea>`:''}
-    ${payLinkBlock(ev,t,ro)}
-  </div>
-  ${toastPaysBlock(ev,t,ro)}
-  <div class="panel" style="grid-column:1/-1"><h3>Payments</h3>
-    <div class="totals" style="margin:0 0 14px;max-width:none"><span>Total</span><span>${money(t.total)}</span><span>Deposit due (${num(ev.depositPct)}%)</span><span>${money(t.depositDue)}</span><span>Received</span><span>${money(t.paid)}</span><span class="t">Balance</span><span class="t">${money(t.balance)}</span></div>
-    <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Method</th><th class="num">Amount</th><th></th></tr></thead><tbody>
-    ${pays.length?pays.map(p=>`<tr><td>${esc(fmtShort(p.date))}</td><td>${esc(p.kind)}${p.note?`<div class="muted" style="font-size:12px">${esc(p.note)}</div>`:''}</td><td>${esc(p.method)}</td><td class="num">${p.kind==='refund'?'−':''}${money(p.amount)}</td><td class="num"><button class="btn sm danger" data-act="del-pay" data-pid="${esc(p.id)}" ${ro}>Remove</button></td></tr>`).join(''):'<tr><td colspan="5" class="empty">No payments recorded.</td></tr>'}
-    </tbody></table></div>
-    <form id="pay-form" data-form="pay" style="margin-top:14px"><div class="fields">
+/* ---------- Booking & payments: one step at a time ---------- */
+function bpState(ev,t){
+  const c=ev.contract||{},tt=toastOf(ev);
+  const owedDeposit=t.total>0&&!t.depositMet?r2(t.depositDue-t.paid):0;
+  const owedBalance=t.total>0&&t.depositMet&&t.balance>0.005?t.balance:0;
+  const done=[!!c.sentAt,!!c.signedAt,t.total>0&&t.depositMet,t.total>0&&t.balance<=0.005];
+  const cur=t.total>0?done.indexOf(false):-1; // -1 with no total = not priced yet; -1 with a total = all done
+  return {c,tt,owedDeposit,owedBalance,done,cur,link:safeUrl(tt.invoiceUrl),hasEmail:/@/.test(ev.client.email||'')};
+}
+// The one thing to do now: [title, button html]
+function bpNext(ev,t,st,ro){
+  const first=(ev.client.name||'').split(' ')[0]||'the client';
+  const btn=(act,label,extra)=>`<button class="btn bp-next-btn" data-act="${act}" ${extra||''} ${ro}>${label}</button>`;
+  if(!(t.total>0))return ['Price the event: add menu items on the Proposal tab.',`<button class="btn bp-next-btn" data-act="tab" data-tab="proposal">Open Proposal</button>`];
+  if(st.cur===0)return st.hasEmail?['Send the proposal to '+esc(first)+'.',btn('bp-preview','Email proposal…','data-kind="proposal"')]:['Add the client’s email address, then send the proposal.',`<button class="btn bp-next-btn" data-act="tab" data-tab="details">Open Details</button>`];
+  if(st.cur===1)return ['Waiting for '+esc(first)+' to sign the proposal.',`<button class="btn bp-next-btn" data-act="copy-link">Copy proposal link</button>`];
+  if(st.cur===2||st.cur===3){
+    const what=st.cur===2?'deposit':'balance',amt=money(st.cur===2?st.owedDeposit:st.owedBalance);
+    if(!st.link)return [`Create the Toast invoice and paste its link for the ${what}.`,`<button class="btn bp-next-btn" data-act="bp-focus-link">Paste invoice link</button>`];
+    if(bpMatches(ev,t).length)return [`Toast payment found. Record the ${amt} ${what}.`,`<button class="btn bp-next-btn" data-act="bp-scroll" data-to="bp-matches">Review payment</button>`];
+    const sentKey=st.cur===2?'linkSentAt':'balanceLinkSentAt';
+    if(!st.tt[sentKey]&&st.hasEmail)return [`Email the ${amt} ${what} link to ${esc(first)}.`,btn('bp-preview',`Email ${what} link…`,'data-kind="payment"')];
+    return [`Waiting for the ${amt} ${what}. Toast payments show up here the morning after.`,`<button class="btn bp-next-btn" data-act="bp-pay-open">Record a payment</button>`];
+  }
+  return ['Paid in full. Nothing left to do.',''];
+}
+function bpMatches(ev,t){return toastMatches(ev,t)}
+function bpPreviewBox(ev,ro){
+  const p=S.payPreview;if(!p||p.id!==ev.id)return '';
+  return `<div class="bp-preview"><div class="f"><label>Email to ${esc(p.to)} · ${esc(p.subject)}</label><textarea readonly style="min-height:220px">${esc(p.text)}</textarea></div>
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="bp-send" ${ro||S.payLinkBusy?'disabled':''}>${S.payLinkBusy==='send'?'Sending…':'Send this email'}</button><button class="btn" data-act="pay-link-cancel">Cancel</button></div></div>`;
+}
+function bpPayForm(ev,t,ro){
+  if(!S.payFormOpen)return '';
+  return `<form id="pay-form" data-form="pay" class="bp-sub" style="margin-top:4px"><div class="fields">
       <div class="f"><label for="pay-date">Date</label><input type="date" id="pay-date" name="date" value="${todayISO()}" required ${ro}></div>
       <div class="f"><label for="pay-amt">Amount ($)</label><input type="number" id="pay-amt" name="amount" step="0.01" min="0.01" value="${t.depositMet?Math.max(0,t.balance).toFixed(2):Math.max(0,r2(t.depositDue-t.paid)).toFixed(2)}" required ${ro}></div>
       <div class="f"><label for="pay-kind">Type</label><select id="pay-kind" name="kind" ${ro}><option value="deposit" ${t.depositMet?'':'selected'}>deposit</option><option value="payment" ${t.depositMet?'selected':''}>payment</option><option value="refund">refund</option></select></div>
       <div class="f"><label for="pay-method">Method</label><select id="pay-method" name="method" ${ro}>${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></div>
-      <div class="f wide"><label for="pay-note">Note</label><input type="text" id="pay-note" name="note" placeholder="Toast invoice #, check #, POS check #" ${ro}></div>
-    </div><button class="btn primary" type="submit" style="margin-top:10px" ${ro}>Record payment</button></form>
-  </div></div>`;
+      <div class="f wide"><label for="pay-note">Note</label><input type="text" id="pay-note" name="note" placeholder="Check #, POS check #" ${ro}></div>
+    </div><div class="row" style="margin-top:10px"><button class="btn primary" type="submit" ${ro}>Record payment</button><button class="btn" type="button" data-act="bp-pay-close">Cancel</button></div></form>`;
+}
+function bpMoneyStep(ev,t,st,ro,which){
+  const isDep=which==='deposit',amt=isDep?st.owedDeposit:st.owedBalance,tt=st.tt;
+  const sentAt=isDep?tt.linkSentAt:tt.balanceLinkSentAt;
+  const ms=bpMatches(ev,t);
+  const chk=(ok,now,label)=>`<div class="bp-chk ${ok?'ok':now?'now':''}"><b>${ok?'Done':now?'Now':'Then'}</b>${label}</div>`;
+  const linkNow=!st.link,emailNow=st.link&&!sentAt;
+  return `<div class="bp-checks">${chk(!!st.link,linkNow,st.link?`Toast invoice${tt.invoiceNumber?' #'+esc(tt.invoiceNumber):''} linked`:'Link the Toast invoice')}${chk(!!sentAt,emailNow,sentAt?`Link emailed ${esc(fmtShort(sentAt.slice(0,10)))}`:'Email the link')}${chk(false,st.link&&!!sentAt,ms.length?'Record the payment':'Wait for payment')}</div>
+    ${!st.link||S.bpEditLink?`<div class="bp-sub"><p class="muted" style="margin:0 0 10px;font-size:13px">In Toast Web: <b>Finance › Payments › Customer invoices</b>. Create the invoice with the deposit and balance in its payment schedule, then click <b>Copy link to payment page</b>. <button class="link" data-act="copy-toast">Copy event details for the invoice</button></p>
+      <div class="fields"><div class="f"><label for="f-toast-invoiceNumber">Invoice #</label><input type="text" id="f-toast-invoiceNumber" data-bind="toast.invoiceNumber" value="${esc(tt.invoiceNumber||'')}" ${ro}></div>
+      <div class="f" style="grid-column:span 2"><label for="f-toast-invoiceUrl">Invoice payment link</label><input type="text" id="f-toast-invoiceUrl" data-bind="toast.invoiceUrl" placeholder="https://…" value="${esc(tt.invoiceUrl||'')}" ${ro}></div></div>
+      ${tt.invoiceUrl&&!safeUrl(tt.invoiceUrl)?'<p class="flag" style="display:inline-block">The link must start with https://</p>':''}
+      ${S.toastText!=null?`<textarea readonly style="margin-top:10px;min-height:160px;font-family:ui-monospace,monospace;font-size:12px" aria-label="Invoice details">${esc(S.toastText)}</textarea>`:''}
+      ${S.bpEditLink?'<div class="row" style="margin-top:8px"><button class="btn" data-act="bp-link-done">Done</button></div>':''}</div>`:''}
+    ${ms.length?`<div class="bp-match" id="bp-matches">${ms.map(p=>`<div class="bp-match-row"><div><b>Toast payment found: ${money(p.amt)} on ${esc(fmtShort(p.business_date))}</b><div class="muted" style="font-size:13px">${esc(p.email||p.tab_name||'Online payment')} · ${esc(p.source||'')}${p.check_no?' · check #'+esc(p.check_no):''}. Matches ${[p.amtHit?'the amount due':'',p.emailHit?'the client’s email':''].filter(Boolean).join(' and ')}.${num(p.tip)?' Tip '+money(p.tip)+' not counted.':''}</div></div><button class="btn primary" data-act="toast-pay-record" data-tpid="${esc(p.payment_id)}" ${ro}>Record ${isDep?'deposit':'payment'}</button></div>`).join('')}</div>`:''}
+    ${bpPreviewBox(ev,ro)}
+    ${bpPayForm(ev,t,ro)}
+    <div class="bp-links">${st.link&&st.hasEmail&&!S.payPreview?`<button class="link" data-act="bp-preview" data-kind="payment" ${ro}>${sentAt?'Email the link again':'Email the '+which+' link'}</button>`:''}${S.payFormOpen?'':`<button class="link" data-act="bp-pay-open" ${ro}>Paid another way? Record it</button>`}${st.link&&!S.bpEditLink?`<button class="link" data-act="bp-link-edit">Change invoice link</button><a href="${esc(st.link)}" target="_blank" rel="noopener">Open invoice</a>`:''}</div>`;
+}
+function tabContract(ev,t){
+  const ro=S.readOnly?'disabled':'';
+  const st=bpState(ev,t),c=st.c,first=(ev.client.name||'').split(' ')[0]||'the client';
+  if(safeUrl(toastOf(ev).invoiceUrl)&&S.toastPays===undefined)loadToastPays();
+  const [nextTitle,nextBtn]=bpNext(ev,t,st,ro);
+  const mark=(i,done)=>`<span class="bp-mark ${done?'done':i===st.cur?'cur':''}" aria-hidden="true">${done?'✓':i+1}</span>`;
+  const steps=[
+    {title:'Proposal sent',done:st.done[0],sum:c.sentAt?fmtTS(c.sentAt):'',body:()=>`<p style="margin:0">Email ${esc(first)} the proposal. They review it, sign and pay from one private link.</p>
+      ${bpPreviewBox(ev,ro)}
+      <div class="bp-links">${st.hasEmail&&!S.payPreview?`<button class="btn primary" data-act="bp-preview" data-kind="proposal" ${ro}>Email proposal…</button>`:''}<button class="link" data-act="mark-sent" ${ro}>Sent it another way? Mark as sent</button><button class="link" data-act="tab" data-tab="client">Preview what ${esc(first)} sees</button></div>`},
+    {title:'Contract signed',done:st.done[1],sum:c.signedAt?`${esc(c.signedName)} · ${fmtTS(c.signedAt)}`:'',body:()=>`<p style="margin:0">${esc(first)} signs online at the proposal link. Nothing to do until then.</p>
+      <div class="bp-links"><button class="link" data-act="copy-link">Copy proposal link</button><button class="link" data-act="bp-preview" data-kind="proposal" ${ro}>Email the proposal again</button><button class="link" data-act="tab" data-tab="client">Signed on paper? Record it</button></div>`},
+    {title:`Deposit: ${money(t.depositDue)}`,done:st.done[2],sum:st.done[2]?`${money(Math.min(t.paid,t.depositDue))} received`:'',body:()=>bpMoneyStep(ev,t,st,ro,'deposit'),
+      wait:`${num(ev.depositPct)}% of the total, due when the contract is signed.`},
+    {title:`Balance: ${money(st.done[2]?t.balance:r2(t.total-t.depositDue))}`,done:st.done[3],sum:st.done[3]?'Paid in full':'',body:()=>bpMoneyStep(ev,t,st,ro,'balance'),
+      wait:`Due ${esc(fmtShort(balanceDueDate(ev)))}.${st.cur===3?'':' Opens after the deposit.'}${S.config.payReminderOn===true?` A reminder goes out ${num(S.config.payReminderDays||3)} days before if it’s still open.`:''}`}
+  ];
+  const stepHtml=steps.map((x,i)=>{
+    if(x.done&&i!==st.cur)return `<li class="bp-step done">${mark(i,true)}<div class="bp-h"><b>${i+1}. ${x.title}</b> <span class="muted">${x.sum?'· '+x.sum:''}</span></div>${i===1&&c.signedAt?`<button class="link" data-act="unsign" ${ro} style="font-size:13px">Clear</button>`:''}</li>`;
+    if(i===st.cur)return `<li class="bp-step cur">${mark(i,false)}<div class="bp-h" style="flex:1;min-width:0"><b style="font-size:17px">${i+1}. ${x.title}</b>${x.wait?`<div class="muted" style="font-size:13px">${x.wait}</div>`:''}<div class="bp-body">${x.body()}</div></div></li>`;
+    return `<li class="bp-step later">${mark(i,false)}<div class="bp-h"><b>${i+1}. ${x.title}</b>${x.wait?`<div class="muted" style="font-size:13px">${x.wait}</div>`:''}</div></li>`;
+  }).join('');
+  const pays=(ev.payments||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  return `<section class="bp-next" aria-label="Next step"><div><div class="bp-next-k">NEXT STEP</div><div class="bp-next-t">${nextTitle}</div></div>${nextBtn}</section>
+  <div class="bp-cols">
+    <ol class="bp-steps">${stepHtml}</ol>
+    <aside class="bp-side">
+      <div class="panel"><h3>Money</h3><div class="totals" style="margin:0;max-width:none"><span>Total</span><span>${money(t.total)}</span><span>Deposit (${num(ev.depositPct)}%)</span><span>${money(t.depositDue)}</span><span>Received</span><span>${money(t.paid)}</span><span class="t">Balance</span><span class="t">${money(t.balance)}</span></div></div>
+      <div class="panel"><h3>Payments</h3>${pays.length?`<ul class="bp-pays">${pays.map(p=>`<li><div><b>${p.kind==='refund'?'−':''}${money(p.amount)}</b> ${esc(p.kind)} · ${esc(fmtShort(p.date))}<div class="muted" style="font-size:12px">${esc(p.method)}${p.note?' · '+esc(p.note):''}</div></div><button class="link danger" data-act="del-pay" data-pid="${esc(p.id)}" ${ro} aria-label="Remove payment">Remove</button></li>`).join('')}</ul>`:'<p class="muted" style="margin:0;font-size:14px">None recorded yet.</p>'}
+        ${S.payFormOpen||(st.cur===2||st.cur===3)?'':`<button class="link" data-act="bp-pay-open" ${ro} style="margin-top:8px">Record a payment</button>`}${S.payFormOpen&&!(st.cur===2||st.cur===3)?bpPayForm(ev,t,ro):''}</div>
+      <div class="panel bp-clinks"><h3>Client links</h3>
+        <input type="text" id="client-link" readonly value="${esc(clientLink(ev.id)||'Saving… reload in a moment')}" aria-label="Client proposal link" style="font-size:12px">
+        <button class="link" data-act="copy-link">Copy proposal link</button>
+        <button class="link" data-act="tab" data-tab="client">Preview what ${esc(first)} sees</button>
+        ${st.link?`<button class="link" data-act="copy-toast">Copy details for the Toast invoice</button>`:''}
+      </div>
+    </aside>
+  </div>`;
 }
 function tabClient(ev,t){
   const c=ev.contract||{};
   const lines=(ev.items||[]);
   const payNeeded=t.total>0&&!t.depositMet?r2(t.depositDue-t.paid):(t.total>0&&t.balance>0.005?t.balance:0);
-  return `<div class="banner info">This is what the client sees at their proposal link (Contract &amp; payments tab). They can sign without logging in, and the Pay button opens your Toast invoice. Use the form below only to record a contract signed on paper.</div>
+  return `<div class="banner info">This is what the client sees at their proposal link (Booking &amp; payments tab). They can sign without logging in, and the Pay button opens your Toast invoice. Use the form below only to record a contract signed on paper.</div>
   <div class="sheet">
     <div class="sheet-head"><div>${docBrand('Event proposal &amp; agreement')}</div><div style="text-align:right">Prepared for<br><b>${esc(ev.client.name||'Client')}</b>${ev.client.company?`<div class="muted">${esc(ev.client.company)}</div>`:''}</div></div>
     <div class="kv"><div><span>Event</span>${esc(ev.title)}</div><div><span>Date</span>${esc(fmtDate(ev.date,true))}</div><div><span>Time</span>${esc(fmtTime(ev.start))}–${esc(fmtTime(ev.end))}</div><div><span>Guests</span>${num(ev.guests)}</div><div><span>Space</span>${esc((ev.spaceIds||[]).map(spaceName).join(', ')||'—')}</div><div><span>Your contact</span>${esc(ev.owner||S.config.venueName)}</div></div>
@@ -871,7 +903,7 @@ function renderEmailSettings(d,ro){
     <div class="f wide"><label for="s-beoReminderTo">Send to (separate with commas)</label><textarea id="s-beoReminderTo" data-sbind="beoReminderTo" style="min-height:60px" ${ro}>${esc(d.beoReminderTo||'')}</textarea></div>
   </div></div>
   <div class="panel" style="margin-bottom:16px"><h3>Payment reminders</h3>
-  <p class="muted" style="margin-top:0;font-size:13px">For events with a Toast invoice link, the client gets one friendly reminder if the deposit is still open a few days after the payment link was emailed, and one when the balance due date is close. They go out at about 9 AM from the same Gmail account as the lead emails, and each one is logged in the event’s activity. Use <b>Preview email</b> on an event’s Contract &amp; payments tab to see the wording.</p>
+  <p class="muted" style="margin-top:0;font-size:13px">For events with a Toast invoice link, the client gets one friendly reminder if the deposit is still open a few days after the payment link was emailed, and one when the balance due date is close. They go out at about 9 AM from the same Gmail account as the lead emails, and each one is logged in the event’s activity. Use <b>Email … link</b> on an event’s Booking &amp; payments tab to see the wording.</p>
   <div class="fields">
     <div class="f"><span class="lbl">Reminders</span><label class="check" for="s-payReminderOn"><input type="checkbox" id="s-payReminderOn" data-sbind="payReminderOn" data-type="bool" ${d.payReminderOn===true?'checked':''} ${ro}> Send automatically</label></div>
     <div class="f"><label for="s-payReminderDays">Days (after the link / before the balance is due)</label><input class="cell-in" id="s-payReminderDays" type="number" min="1" max="30" step="1" data-type="num" data-sbind="payReminderDays" value="${esc(d.payReminderDays==null?3:d.payReminderDays)}" ${ro}></div>
@@ -1010,8 +1042,16 @@ document.addEventListener('click',e=>{
     case 'mail-test':sendTestMail();break;
     case 'cal-leads':S.calLeads=el.checked;render();break;
     case 'email-beo':emailBeo(S.eventId);break;
-    case 'pay-link-preview':payLink(S.eventId,true);break;
+    case 'pay-link-preview':payLink(S.eventId,true,'payment');break;
     case 'pay-link-send':payLink(S.eventId,false);break;
+    case 'bp-preview':S.payFormOpen=false;payLink(S.eventId,true,el.dataset.kind||'payment');break;
+    case 'bp-send':payLink(S.eventId,false);break;
+    case 'bp-pay-open':S.payFormOpen=true;S.payPreview=null;render();setTimeout(()=>{const f=document.getElementById('pay-amt');if(f)f.focus()},0);break;
+    case 'bp-pay-close':S.payFormOpen=false;render();break;
+    case 'bp-link-edit':S.bpEditLink=true;render();break;
+    case 'bp-link-done':S.bpEditLink=false;S.toastText=null;render();break;
+    case 'bp-focus-link':{const f=document.getElementById('f-toast-invoiceUrl');if(f){f.scrollIntoView({block:'center'});f.focus();}break;}
+    case 'bp-scroll':{const f=document.getElementById(el.dataset.to);if(f)f.scrollIntoView({block:'center'});break;}
     case 'pay-link-cancel':S.payPreview=null;render();break;
     case 'toast-pay-record':{const p=(S.toastPays||[]).find(x=>x.payment_id===el.dataset.tpid);if(!p)break;const t0=totals(ev),amt=r2(num(p.amount));
       mutate(ev.id,x=>{x.payments.push({id:uid(),date:p.business_date,amount:amt,method:'Toast invoice (paid online)',kind:t0.depositMet?'payment':'deposit',note:`Toast payment${p.check_no?' · check #'+p.check_no:''}${num(p.tip)?' · tip '+money(p.tip)+' not included':''}`,toastPaymentId:p.payment_id});autoAdvance(x)},`Recorded Toast payment of ${money(amt)}`);
@@ -1042,7 +1082,7 @@ document.addEventListener('click',e=>{
     case 'imp-clear':S.imp=null;render();break;
     case 'imp-run':runImport();break;
     case 'new-for-customer':{if(S.readOnly)return;const cu=customers().find(x=>x.key===el.dataset.key);if(!cu)return;const n=newEvent({client:{name:cu.name,email:cu.email,phone:cu.phone,company:cu.company},source:'Repeat client',title:(cu.company||cu.name||'New')+' event'});logAct(n,'Event created for repeat client');persistEvent(n);S.tab='details';go('event',n.id);break;}
-    case 'tab':S.tab=el.dataset.tab;S.delArm=false;S.beoText=null;S.toastText=null;render();break;
+    case 'tab':S.tab=el.dataset.tab;S.delArm=false;S.payPreview=null;S.payFormOpen=false;S.beoText=null;S.toastText=null;render();break;
     case 'copy-toast':{const text=toastInvoiceText(ev,totals(ev));S.toastText=text;copyText(text,()=>render(),'Invoice details copied');render();break;}
     case 'cal-move':S.calMonth=new Date(S.calMonth.getFullYear(),S.calMonth.getMonth()+Number(el.dataset.n),1);render();break;
     case 'cal-today':S.calMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);render();break;
@@ -1122,7 +1162,7 @@ document.addEventListener('submit',e=>{
   const f=e.target; e.preventDefault(); if(S.readOnly&&f.dataset.form!=='login')return;
   const fd=Object.fromEntries(new FormData(f).entries());
   switch(f.dataset.form){
-    case 'pay':{const amt=r2(num(fd.amount));if(amt<=0)return toast('Enter an amount above $0.');mutate(S.eventId,x=>{x.payments.push({id:uid(),date:fd.date||todayISO(),amount:amt,method:fd.method,kind:fd.kind,note:fd.note||''});autoAdvance(x)},`Recorded ${fd.kind} of ${money(amt)} (${fd.method})`);toast('Payment recorded');break;}
+    case 'pay':{const amt=r2(num(fd.amount));if(amt<=0)return toast('Enter an amount above $0.');mutate(S.eventId,x=>{x.payments.push({id:uid(),date:fd.date||todayISO(),amount:amt,method:fd.method,kind:fd.kind,note:fd.note||''});autoAdvance(x)},`Recorded ${fd.kind} of ${money(amt)} (${fd.method})`);S.payFormOpen=false;toast('Payment recorded');break;}
     case 'sign':{const nm=String(fd.name||'').trim();if(!nm||!fd.agree)return;mutate(S.eventId,x=>{x.contract.signedAt=new Date().toISOString();x.contract.signedName=nm;if(['Lead','Proposal Sent'].includes(x.status))setStatus(x,'Tentative');autoAdvance(x)},`Paper contract signed by ${nm} (recorded by staff)`);toast('Signature recorded');break;}
     case 'cust-edit':saveCustomerEdit();break;
     case 'note':{const tx=String(fd.text||'').trim();if(!tx)return;mutate(S.eventId,x=>{},'Note: '+tx);break;}

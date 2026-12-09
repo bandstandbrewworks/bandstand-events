@@ -1,8 +1,10 @@
 // Payment emails to clients for Toast invoices.
 //
 //   POST from the database's daily job (header x-hook-secret)              -> sends any reminders that are due
-//   POST from the app (Authorization: Bearer <staff session>) { id, preview } -> emails the payment link now
-//                                                                              (preview: true returns the text only)
+//   POST from the app (Authorization: Bearer <staff session>) { id, preview, kind }
+//     kind 'payment' (default): emails the Toast payment link for what's due now (deposit, then balance)
+//     kind 'proposal': emails the proposal link (the app marks the proposal sent after a successful send)
+//     preview: true returns the email without sending it
 //
 // Reminder rules (Settings: payReminderOn, payReminderDays, balanceDueDays):
 //   deposit: the deposit is still unpaid payReminderDays after the payment link was emailed. Sent once.
@@ -75,6 +77,22 @@ function paymentEmail(ev, cfg, due, mode, C, proposalUrl) {
     ? `${due.kind === 'deposit' ? 'Deposit' : 'Balance'} for ${title}, ${C.fmtDate(ev.date)}`
     : `Reminder: ${due.kind === 'deposit' ? 'deposit' : 'balance'} for ${title}, ${C.fmtDate(ev.date)}`;
   return { subject, text: L.join('\n') };
+}
+
+// The proposal email, same wording as the app's proposal email.
+function proposalEmail(ev, cfg, C, proposalUrl) {
+  const c = ev.client || {}, first = String(c.name || '').trim().split(/\s+/)[0] || 'there';
+  const venue = cfg.venueName || 'Bandstand Brew Works';
+  const t = C.totals(ev), link = C.safeUrl((ev.toast || {}).invoiceUrl);
+  const title = ev.title || 'your event';
+  const L = [`Hi ${first},`, '',
+    `Thanks for thinking of ${venue} for ${title}. Your proposal for ${C.fmtDate(ev.date, true)} (${C.num(ev.guests)} guests) is ready. The total is ${C.money(t.total)}, and a ${C.money(t.depositDue)} deposit holds the date.`, '',
+    `You can review and sign your proposal here: ${proposalUrl}`];
+  if (link && !t.depositMet) L.push('', `Pay the deposit securely through our Toast invoice: ${link}`);
+  L.push('', `We're holding the date for you for 7 days. Let me know if you have any questions.`);
+  if (ev.owner) L.push('', ev.owner);
+  L.push(venue);
+  return { subject: `Your proposal for ${title}, ${C.fmtDate(ev.date)}`, text: L.join('\n') };
 }
 
 async function readBody(req) {
@@ -154,23 +172,32 @@ module.exports = async (req, res) => {
     if (!rows || !rows.length) return res.status(404).json({ error: 'Event not found' });
     const cfg = (st && st[0] && st[0].data) || {};
     const ev = Object.assign({}, rows[0].data, { id });
-    if (!C.safeUrl((ev.toast || {}).invoiceUrl)) return res.status(400).json({ error: 'Add the Toast invoice link first (it must start with https://).' });
     const to = String((ev.client || {}).email || '').trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return res.status(400).json({ error: 'The client needs an email address first.' });
-    const d = amountDue(ev, cfg, C);
-    if (!d || !(d.amount > 0.005)) return res.status(400).json({ error: 'Nothing is due on this event right now.' });
     const proposalUrl = rows[0].client_token ? `${APP_URL}/proposal?t=${rows[0].client_token}` : '';
-    const email = paymentEmail(ev, cfg, d, 'link', C, proposalUrl);
+    const kind = body.kind === 'proposal' ? 'proposal' : 'payment';
+    let email, line, stamp = null;
+    if (kind === 'proposal') {
+      if (!proposalUrl) return res.status(400).json({ error: 'Save the event first so it has a proposal link.' });
+      email = proposalEmail(ev, cfg, C, proposalUrl);
+      line = `Proposal emailed to ${to}.`;
+    } else {
+      if (!C.safeUrl((ev.toast || {}).invoiceUrl)) return res.status(400).json({ error: 'Add the Toast invoice link first (it must start with https://).' });
+      const d = amountDue(ev, cfg, C);
+      if (!d || !(d.amount > 0.005)) return res.status(400).json({ error: 'Nothing is due on this event right now.' });
+      email = paymentEmail(ev, cfg, d, 'link', C, proposalUrl);
+      line = `Payment link (${d.kind}, ${C.money(d.amount)}) emailed to ${to}.`;
+      stamp = d.kind === 'deposit' ? 'link' : 'balancelink';
+    }
     if (body.preview) return res.status(200).json({ to, ...email });
     const m = await pickMailer();
     if (!m) return res.status(400).json({ error: 'Email sending is not set up yet' });
     await send({ to, subject: email.subject, text: email.text, eventId: id }, m);
-    const line = `Payment link (${d.kind}, ${C.money(d.amount)}) emailed to ${to}.`;
-    if (secret) await rpc('pe_payreminder_done', { p_id: id, p_secret: secret, p_kind: 'link', p_ok: true, p_lines: [line] }).catch(() => {});
+    if (stamp && secret) await rpc('pe_payreminder_done', { p_id: id, p_secret: secret, p_kind: stamp, p_ok: true, p_lines: [line] }).catch(() => {});
     return res.status(200).json({ ok: true, line });
   } catch (e) {
     return res.status(500).json({ error: e.message || 'Something went wrong' });
   }
 };
 
-module.exports._test = { paymentEmail, reminderDue, amountDue, loadCore };
+module.exports._test = { paymentEmail, proposalEmail, reminderDue, amountDue, loadCore };
