@@ -233,6 +233,12 @@ tr.sec-head th .muted{font-family:'IBM Plex Sans',sans-serif;font-size:12px;text
 .msg{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:8px;background:var(--surface)}
 .msg.in{border-left:4px solid var(--accent);background:var(--surface-2)}
 .msg.out{border-left:4px solid var(--line)}
+.mstat{margin-top:8px;font-size:12px;color:var(--muted)}
+.mstat.good{color:#1f6b4f;font-weight:600}
+.mstat.warn{color:#8a5a00;font-weight:600}
+.mstat.bad{color:#b42318;font-weight:700;background:#fdecea;border:1px solid #f5c2bd;border-radius:6px;padding:6px 8px}
+.mstat-detail{font-weight:400;margin-top:2px;color:#7a271a}
+.viewed-pill{display:inline-block;font-size:12px;font-weight:600;color:#1f6b4f;background:#e8f4ee;border:1px solid #b7dcc8;border-radius:999px;padding:1px 8px;margin-left:6px}
 .msg-body{white-space:pre-wrap;margin-top:6px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .chip{display:inline-block;font-size:12px;padding:2px 8px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
 .doc-pick{display:flex;flex-wrap:wrap;gap:6px 16px}

@@ -74,6 +74,7 @@ document.addEventListener('submit',async e=>{
   if(!sb||!/^[0-9a-f-]{36}$/i.test(token)){render();return;}
   const {data,error}=await sb.rpc('pe_get_proposal',{p_token:token});
   P=error?null:data;render();
+  if(P)sb.rpc('pe_proposal_viewed',{p_token:token}).then(()=>{},()=>{});
 })();
 </script>
 </body>
