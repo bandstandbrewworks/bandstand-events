@@ -15,8 +15,11 @@ async function mailAfterLoad(){
   (data||[]).forEach(r=>{const s=MAIL.summary.get(r.event_id)||{count:0,inbound:[]};s.count++;if(r.direction==='in')s.inbound.push(r.created_at);MAIL.summary.set(r.event_id,s);});
   loadMailSeen();scheduleRender();
 }
+const MAIL_LOADED=new Map();
 async function loadEventEmails(id,force){
-  if(MAIL.byEvent.has(id)&&!force)return;
+  // Reload when the thread was loaded more than a minute ago, so open and bounce stamps stay current.
+  if(MAIL.byEvent.has(id)&&!force&&Date.now()-(MAIL_LOADED.get(id)||0)<60000)return;
+  MAIL_LOADED.set(id,Date.now());
   MAIL.byEvent.set(id,MAIL.byEvent.get(id)||null);
   const {data,error}=await sb.from('private_event_emails').select('*').eq('event_id',id).order('created_at');
   MAIL.byEvent.set(id,error?[]:(data||[]));scheduleRender();
@@ -47,6 +50,27 @@ function mailRealtime(p){
   }
   if(S.view==='event'&&S.eventId===r.event_id&&S.tab==='emails')markMailSeen(r.event_id);
   scheduleRender();
+}
+// Open and delivery stamps arrive as updates to rows already on screen.
+function mailUpdateRealtime(p){
+  const r=p.new;if(!r||!r.event_id)return;
+  const list=MAIL.byEvent.get(r.event_id);
+  const old=Array.isArray(list)?list.find(x=>x.id===r.id):null;
+  if(old)Object.assign(old,r);
+  if(r.delivery_status==='bounced'&&(!old||old.delivery_status!=='bounced')){
+    const ev=S.events.get(r.event_id);
+    toast(`⚠ Email to ${addrOf(r.to_addr)} was not delivered${ev?' ('+ev.title+')':''}`);
+  }
+  scheduleRender();
+}
+// Delivery and open status line under an outbound email.
+function mailStatus(m){
+  if(m.direction!=='out')return '';
+  if(m.delivery_status==='bounced')return `<div class="mstat bad">⚠ Not delivered${m.delivery_at?' · '+esc(fmtTS(m.delivery_at)):''}${m.delivery_detail?`<div class="mstat-detail">${esc(m.delivery_detail)}</div>`:''}</div>`;
+  const delay=m.delivery_status==='delayed'?`<div class="mstat warn">⏳ Delivery delayed. Gmail is still trying${m.delivery_detail?`<div class="mstat-detail">${esc(m.delivery_detail)}</div>`:''}</div>`:'';
+  if(m.opened_at)return delay+`<div class="mstat good" title="First opened ${esc(fmtTS(m.opened_at))}">✓ Opened ${esc(fmtTS(m.last_opened_at||m.opened_at))}${m.open_count>1?` · ${m.open_count} times`:''}${m.open_client?' · '+esc(m.open_client):''}</div>`;
+  if(m.track_token)return delay+`<div class="mstat" title="No bounce so far. Opens are tracked with an image; some mail apps block images, so an email can be read without showing as opened, and it may be in the spam folder.">Sent · not opened yet</div>`;
+  return delay;
 }
 function docsRealtime(){if(MAIL.docs)loadDocs(true);}
 
@@ -158,14 +182,14 @@ function tabEmails(ev){
   const composing=S.compose&&S.compose.eventId===ev.id;
   const threads=threadsOf(list);
   return `${note}
-  ${composing&&!S.compose.replyTo?composerHtml(ev):`<div class="row between" style="margin-bottom:12px"><span class="muted">${c.email?`Client: ${esc(c.name||'')} &lt;${esc(c.email)}&gt;`:'No client email on this event yet (add it on Details).'}</span>
+  ${composing&&!S.compose.replyTo?composerHtml(ev):`<div class="row between" style="margin-bottom:12px"><span class="muted">${c.email?`Client: ${esc(c.name||'')} &lt;${esc(c.email)}&gt;${proposalViewedLine(ev)?' '+proposalViewedLine(ev):''}`:'No client email on this event yet (add it on Details).'}</span>
     <button class="btn primary" data-act="mc-new" ${S.readOnly?'disabled':''}>New email</button></div>`}
   ${list===undefined||list===null?'<p class="muted">Loading emails…</p>':threads.length?threads.map(({key,thread})=>{
     const last=thread[thread.length-1];const tid=last.thread_id;
     return `<div class="panel thread" style="margin-bottom:14px"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">${esc(thread[0].subject||'(no subject)')}</h3>
       <span class="muted" style="font-size:12px">${thread.length} message${thread.length>1?'s':''}${tid&&info&&info.email?` · <a href="${esc(gmailLink(tid))}" target="_blank" rel="noopener">Open in Gmail</a>`:''}</span></div>
       ${thread.map(m=>`<div class="msg ${m.direction}"><div class="row between"><div><b>${m.direction==='in'?esc(nameOf(m.from_addr)||'Client'):esc(m.sent_by_name||'Bandstand')}</b> <span class="muted">${m.direction==='in'?'replied':'to '+esc(m.to_addr||'')}${m.cc?' · cc '+esc(m.cc):''}</span></div><span class="muted" style="font-size:12px">${esc(fmtTS(m.created_at))}</span></div>
-        <div class="msg-body">${esc(m.body||'')}</div>
+        <div class="msg-body">${esc(m.body||'')}</div>${mailStatus(m)}
         ${(m.attachments||[]).length?`<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${m.attachments.map(a=>`<span class="chip">📎 ${esc(a.name)}${a.size?` · ${fmtSize(a.size)}`:''}</span>`).join('')}</div>`:''}</div>`).join('')}
       ${composing&&S.compose.threadKey===key?composerHtml(ev):`<div class="row" style="margin-top:10px"><button class="btn sm" data-act="mc-reply" data-key="${esc(key)}" ${S.readOnly?'disabled':''}>Reply</button></div>`}
     </div>`;}).join(''):`<div class="empty" style="padding:28px">No emails yet. ${c.email?'Start one with <b>New email</b>; templates can fill in the details for you.':''}</div>`}`;

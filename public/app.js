@@ -50,7 +50,7 @@ const DEFAULT_CONFIG={
 /* ---------- state ---------- */
 const now0=new Date();
 const S={
-  config:clone(DEFAULT_CONFIG), events:new Map(), view:'pipeline', eventId:null, tab:'details',
+  config:clone(DEFAULT_CONFIG), events:new Map(), pviews:new Map(), view:'pipeline', eventId:null, tab:'details',
   calMonth:new Date(now0.getFullYear(),now0.getMonth(),1), calSpace:'all',
   listQ:'', listStatus:'open', house:new Map(), music:[], houseEdit:null, repPreset:'this-year', repFrom:'', repTo:'', repExpand:'',
   mode:'db', loaded:false, stale:false, dbError:null, readOnly:false,
@@ -807,11 +807,11 @@ function tabContract(ev,t){
   const [nextTitle,nextBtn]=bpNext(ev,t,st,ro);
   const mark=(i,done)=>`<span class="bp-mark ${done?'done':i===st.cur?'cur':''}" aria-hidden="true">${done?'✓':i+1}</span>`;
   const steps=[
-    {title:'Proposal sent',done:st.done[0],sum:c.sentAt?fmtTS(c.sentAt):'',body:()=>`<p style="margin:0">Email ${esc(first)} the proposal. They review it, sign and pay from one private link.</p>
+    {title:'Proposal sent',done:st.done[0],sum:(c.sentAt?fmtTS(c.sentAt):'')+(S.pviews.get(ev.id)?' · '+proposalViewedLine(ev):''),body:()=>`<p style="margin:0">Email ${esc(first)} the proposal. They review it, sign and pay from one private link.</p>${proposalViewedLine(ev)?`<p style="margin:0">${proposalViewedLine(ev)}</p>`:''}
       ${st.link&&!S.bpEditLink?`<p class="muted" style="margin:0;font-size:13px">Toast invoice${st.tt.invoiceNumber?' #'+esc(st.tt.invoiceNumber):''} is linked, so the proposal has a <b>Pay</b> button. <button class="link" data-act="bp-link-edit">Change link</button></p>`:S.bpEditLink?bpLinkFields(st.tt,ro):`<button class="link" data-act="bp-link-edit" ${ro}>Add the Toast invoice link now (adds a Pay button to the proposal)</button>`}
       ${bpPreviewBox(ev,ro)}
       <div class="bp-links">${st.hasEmail&&!S.payPreview?`<button class="btn primary" data-act="bp-preview" data-kind="proposal" ${ro}>Email proposal…</button>`:''}<button class="link" data-act="mark-sent" ${ro}>Sent it another way? Mark as sent</button><button class="link" data-act="tab" data-tab="client">Preview what ${esc(first)} sees</button></div>`},
-    {title:'Contract signed',done:st.done[1],sum:c.signedAt?`${esc(c.signedName)} · ${fmtTS(c.signedAt)}`:'',body:()=>`<p style="margin:0">${esc(first)} signs online at the proposal link. Nothing to do until then.</p>
+    {title:'Contract signed',done:st.done[1],sum:c.signedAt?`${esc(c.signedName)} · ${fmtTS(c.signedAt)}`:'',body:()=>`<p style="margin:0">${esc(first)} signs online at the proposal link. Nothing to do until then.</p><p style="margin:0">${proposalViewedLine(ev)||'<span class="muted" style="font-size:13px">Not opened yet.</span>'}</p>
       ${st.link&&!S.bpEditLink?`<p class="muted" style="margin:0;font-size:13px">Toast invoice${st.tt.invoiceNumber?' #'+esc(st.tt.invoiceNumber):''} is linked, so the proposal has a <b>Pay</b> button. <button class="link" data-act="bp-link-edit">Change link</button></p>`:S.bpEditLink?bpLinkFields(st.tt,ro):`<button class="link" data-act="bp-link-edit" ${ro}>Add the Toast invoice link now (adds a Pay button to the proposal)</button>`}
       <div class="bp-links"><button class="link" data-act="copy-link">Copy proposal link</button><button class="link" data-act="bp-preview" data-kind="proposal" ${ro}>Email the proposal again</button><button class="link" data-act="tab" data-tab="client">Signed on paper? Record it</button></div>`},
     {title:`Deposit: ${money(t.depositDue)}`,done:st.done[2],sum:st.done[2]?`${money(Math.min(t.paid,t.depositDue))} received`:'',body:()=>bpMoneyStep(ev,t,st,ro,'deposit'),
@@ -1198,6 +1198,15 @@ function renderAuth(){
 function isDraftView(v){return v==='settings'||v==='menu'||v==='library'}
 function mergeConfig(d){const c=Object.assign(clone(DEFAULT_CONFIG),d||{});['spaces','catalog','staff','eventTypes','sources','lostReasons','emailTemplates'].forEach(k=>{if(!Array.isArray(c[k]))c[k]=clone(DEFAULT_CONFIG[k]||[])});return c}
 function rowToEvent(r){S.tokens[r.id]=r.client_token;if(r.beo_token)(S.beoTokens=S.beoTokens||{})[r.id]=r.beo_token;return Object.assign(clone(r.data||{}),{id:r.id})}
+// When the client opened their proposal page (private_event_proposal_views, stamped by pe_proposal_viewed).
+async function loadProposalViews(){
+  const {data,error}=await sb.from('private_event_proposal_views').select('*');
+  if(error)return;const m=new Map();(data||[]).forEach(r=>m.set(r.event_id,r));S.pviews=m;scheduleRender();
+}
+function proposalViewedLine(ev){
+  const v=S.pviews.get(ev.id);if(!v)return '';
+  return `<span class="viewed-pill" title="First opened ${esc(fmtTS(v.first_viewed_at))}">👁 Viewed proposal ${esc(fmtTS(v.last_viewed_at))}${v.view_count>1?` · ${v.view_count} times`:''}</span>`;
+}
 async function loadAll(){
   const [ev,st]=await Promise.all([sb.from('private_events').select('id,data,client_token,beo_token'),sb.from('private_event_settings').select('data').eq('id','main').maybeSingle()]);
   if(ev.error){S.dbError=ev.error.message;S.loaded=true;render();return;}
@@ -1206,6 +1215,7 @@ async function loadAll(){
   if(isDraftView(S.view))S.draft=clone(S.config);
   if(!seen){loadSeen();const nl=newLeads();if(nl.length&&!S.leadAlert)announceLead(nl[0]);}
   S.loaded=true;S.stale=false;scheduleRender();
+  loadProposalViews();
   mailAfterLoad();
   houseAfterLoad();
 }
@@ -1222,6 +1232,8 @@ function subscribe(){
       if(p.new&&p.new.data){S.config=mergeConfig(p.new.data);if(isDraftView(S.view)&&S.draft&&JSON.stringify(S.draft)===JSON.stringify(S.config))S.draft=clone(S.config);scheduleRender();}
     })
     .on('postgres_changes',{event:'INSERT',schema:'public',table:'private_event_emails'},p=>mailRealtime(p))
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'private_event_emails'},p=>mailUpdateRealtime(p))
+    .on('postgres_changes',{event:'*',schema:'public',table:'private_event_proposal_views'},p=>{const r=p.new;if(r&&r.event_id){S.pviews.set(r.event_id,r);scheduleRender();}})
     .on('postgres_changes',{event:'*',schema:'public',table:'private_event_documents'},()=>docsRealtime())
     .on('postgres_changes',{event:'*',schema:'public',table:'house_events'},p=>houseRealtime(p))
     .subscribe(st=>{S.stale=(st==='CHANNEL_ERROR'||st==='TIMED_OUT');scheduleRender();});
