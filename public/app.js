@@ -196,7 +196,19 @@ function leadAlertHtml(){
 }
 
 /* ---------- routing ---------- */
+// Phone back button: remember where an event or customer was opened from.
+function pushBack(view,id){
+  const deep=v=>v==='event'||v==='customer';
+  if(deep(view)){if(S.view!==view||S.eventId!==id)(S.navStack=S.navStack||[]).push({view:S.view,id:S.eventId,tab:S.tab});}
+  else S.navStack=[];
+}
+function goBack(){
+  const prev=(S.navStack||[]).pop();
+  if(prev){S.view=prev.view;S.eventId=prev.id;if(prev.tab)S.tab=prev.tab;const h=prev.view==='event'?'event-'+prev.id:prev.view==='customer'?'customer-'+encodeURIComponent(prev.id):prev.view;try{history.replaceState(null,'','#'+h)}catch(e){}render();document.getElementById('main').scrollTop=0;}
+  else go(S.view==='event'?'pipeline':S.view==='customer'?'customers':'pipeline');
+}
 function go(view,id){
+  pushBack(view,id);
   S.view=view; S.eventId=id||null; S.delArm=false; S.payPreview=null; S.payFormOpen=false; S.bpEditLink=false; if(view==='event')markSeen(id); S.beoText=null; S.toastText=null;
   if(isDraftView(view)) S.draft=clone(S.config);
   if(view==='inquiry') S.inquiryDone=null;
@@ -221,6 +233,7 @@ function render(){
   if(a&&a.id&&main.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) keep={id:a.id,value:a.value,s:a.selectionStart,e:a.selectionEnd,dirty:a.dataset.dirty==='1'};
   const st=main.scrollTop;
   document.getElementById('app').classList.toggle('noside',S.auth!=='ok');
+  try{document.body.dataset.view=S.view}catch(e){}
   document.getElementById('side').innerHTML=S.auth==='ok'?renderSide():'';
   main.innerHTML=renderMain()+leadAlertHtml()+mailAlertHtml();
   main.scrollTop=st;
@@ -239,7 +252,18 @@ function renderSide(){
   return `${l?`<div class="brand-logo"><img src="${l}" alt="${esc(S.config.venueName)}"></div>`:`<div class="brand">${esc(S.config.venueName)}</div>`}<div class="app-id"><span class="app-name">Private Events</span><span class="app-sub">${esc(S.config.venueName||'Bandstand Brew Works')}</span></div>
   <button class="side-new" data-act="new-event">+ New event</button>
   <nav aria-label="Sections">${nav.map(([v,l,n])=>`<button class="nav-btn ${on===v?'on':''}" data-act="nav" data-view="${v}"><span>${l}${v==='pipeline'&&nl?` <span class="newpill">${nl} new</span>`:''}</span><span class="n">${n}</span></button>`).join('')}</nav>
-  <div class="side-foot">${status}${S.readOnly?'<span>View-only access</span>':''}</div>`;
+  <div class="side-foot">${status}${S.readOnly?'<span>View-only access</span>':''}</div>
+  ${phoneChrome(nav,on,nl,status)}`;
+}
+// Phone layout (≤760px, styles.css): a slim top bar with Back, and a bottom tab bar; the rest of the menu is under More.
+const PHONE_TABS=[['pipeline','Pipeline','▦'],['calendar','Calendar','▤'],['events','Events','☰'],['house','House','♫']];
+function phoneChrome(nav,on,nl,status){
+  const deep=S.view==='event'||S.view==='customer';
+  const title=deep?'':({pipeline:'Pipeline',calendar:'Calendar',house:'House & music',events:'All events',customers:'Customers',reports:'Reports',import:'Import',inquiry:'Website form',menu:'Menu & packages',library:'Templates & docs',settings:'Settings'})[S.view]||'';
+  const inTabs=PHONE_TABS.some(t=>t[0]===on);
+  return `<div class="m-top">${deep?'<button class="m-back" data-act="back" aria-label="Back">‹ Back</button>':`<span class="m-title">${esc(title)}</span>`}<button class="m-new" data-act="new-event" ${S.readOnly?'disabled':''}>+ New</button></div>
+  <nav class="m-tabs" aria-label="Main sections">${PHONE_TABS.map(([v,l,i])=>`<button class="m-tab ${on===v&&!S.moreOpen?'on':''}" data-act="nav" data-view="${v}"><span class="m-ic" aria-hidden="true">${i}</span>${l}${v==='pipeline'&&nl?'<span class="m-dot" aria-label="new leads"></span>':''}</button>`).join('')}<button class="m-tab ${(!inTabs&&on)||S.moreOpen?'on':''}" data-act="more" aria-expanded="${S.moreOpen?'true':'false'}"><span class="m-ic" aria-hidden="true">⋯</span>More</button></nav>
+  ${S.moreOpen?`<div class="m-sheet-bg" data-act="more"></div><div class="m-sheet" role="dialog" aria-label="More sections">${nav.filter(([v])=>!PHONE_TABS.some(t=>t[0]===v)).map(([v,l,n])=>`<button class="m-sheet-btn ${on===v?'on':''}" data-act="nav" data-view="${v}"><span>${l}</span><span class="n">${n}</span></button>`).join('')}<div class="m-sheet-foot">${status}</div></div>`:''}`;
 }
 function renderMain(){
   if(S.auth!=='ok') return renderAuth();
@@ -309,6 +333,21 @@ function requestQueue(ev){
   return [ev,...c.map(x=>x.ev)].sort((a,b)=>(BLOCKING.includes(b.status)-BLOCKING.includes(a.status))||inquiredOn(a).localeCompare(inquiredOn(b))||String(a.createdAt||'').localeCompare(String(b.createdAt||''))||a.id.localeCompare(b.id));
 }
 function queuePos(ev){const q=requestQueue(ev);return q.length?q.findIndex(e=>e.id===ev.id)+1:0}
+// Phone calendar: the month as a day-by-day list (only days with something on them), today first in view.
+function calAgenda(y,mo,byDay){
+  const days=new Date(y,mo+1,0).getDate(),today=todayISO();let past='',out='',np=0;
+  for(let d=1;d<=days;d++){
+    const iso=`${y}-${pad(mo+1)}-${pad(d)}`,list=(byDay[iso]||[]).slice().sort(byDate),extra=calendarExtras(iso);
+    if(!list.length&&!extra)continue;
+    const html=`<div class="ag-day ${iso===today?'today':''} ${iso<today?'past':''}"><div class="ag-date"><b>${new Date(y,mo,d).toLocaleDateString('en-US',{weekday:'short'})}</b><span>${d}</span></div><div class="ag-items">
+      ${list.map(e=>`<button class="ag-ev ${sc(e.status)} ${isHoldOnly(e)?'lead-hold':''}" data-act="open-event" data-id="${esc(e.id)}"><span class="ag-t">${esc(e.start?fmtTime(e.start):'')}</span><span class="ag-n">${isHoldOnly(e)?'<b class="lead-tag">Lead</b> ':''}${esc(e.title)}</span><span class="ag-s">${esc(e.status)} · ${esc((e.spaceIds||[]).map(spaceName).join(', '))}${e.guests?' · '+esc(e.guests)+' guests':''}</span></button>`).join('')}
+      ${extra}${S.readOnly?'':`<button class="link ag-add" data-act="cal-new" data-date="${iso}">+ Add event</button>`}</div></div>`;
+    if(iso<today){past+=html;np++;}else out+=html;
+  }
+  // Days already past fold into "Earlier this month", so the list starts at today.
+  const pastBox=np?`<details class="ag-past"><summary>Earlier this month (${np} day${np===1?'':'s'})</summary>${past}</details>`:'';
+  return `<div class="cal-agenda">${pastBox}${out||`<p class="muted">${np?'Nothing else this month.':'Nothing on the calendar this month.'}</p>`}</div>`;
+}
 function ordinal(n){return n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th')}
 
 function renderCalendar(){
@@ -338,8 +377,9 @@ function renderCalendar(){
   return `${staleBanner()}<div class="page-head"><div><h1>${m.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</h1><p>Click an empty part of a day to start an event on that date. House events and live music are shown for information and never block a booking.</p></div>
     <div class="row"><label for="cal-space" class="lbl">Space</label><select id="cal-space" data-ui="calSpace" style="width:auto"><option value="all">All spaces</option>${S.config.spaces.map(s=>`<option value="${esc(s.id)}" ${S.calSpace===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
     ${S.readOnly?'':'<button class="btn" data-act="house-new">+ House event</button>'}<button class="btn" data-act="cal-move" data-n="-1" aria-label="Previous month">‹ Prev</button><button class="btn" data-act="cal-today">Today</button><button class="btn" data-act="cal-move" data-n="1" aria-label="Next month">Next ›</button></div></div>
-  <div class="row between" style="margin-bottom:10px;flex-wrap:wrap;gap:8px"><div class="legend">${STATUSES.filter(s=>s!=='Lost').map(s=>`<span class="pill ${sc(s)}">${s}</span>`).join('')}<span class="ev-chip lead-hold s-lead" style="display:inline-block;width:auto"><b class="lead-tag">Lead</b> Not booked: date held for the inquiry</span><span class="flag">Red outline = double-booked</span><span class="flag warn">Gold outline = competing requests</span><span class="cal-info house" style="display:inline-block;width:auto">🏠 House event</span><span class="cal-info music" style="display:inline-block;width:auto">🎵 Live music</span><span class="muted" style="font-size:12px">(information only)</span></div>
-    <label class="check" for="cal-leads"><input type="checkbox" id="cal-leads" data-act="cal-leads" ${showLeads?'checked':''}> Show leads</label></div>
+  <details class="cal-key"><summary>Key and filters</summary><div class="row between" style="margin-bottom:10px;flex-wrap:wrap;gap:8px"><div class="legend">${STATUSES.filter(s=>s!=='Lost').map(s=>`<span class="pill ${sc(s)}">${s}</span>`).join('')}<span class="ev-chip lead-hold s-lead" style="display:inline-block;width:auto"><b class="lead-tag">Lead</b> Not booked: date held for the inquiry</span><span class="flag">Red outline = double-booked</span><span class="flag warn">Gold outline = competing requests</span><span class="cal-info house" style="display:inline-block;width:auto">🏠 House event</span><span class="cal-info music" style="display:inline-block;width:auto">🎵 Live music</span><span class="muted" style="font-size:12px">(information only)</span></div>
+    <label class="check" for="cal-leads"><input type="checkbox" id="cal-leads" data-act="cal-leads" ${showLeads?'checked':''}> Show leads</label></div></details>
+  ${calAgenda(y,mo,byDay)}
   <div class="cal">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="dow">${d}</div>`).join('')}${cells}</div>
   <div class="panel" style="margin-top:16px"><h3>Conflicts &amp; competing requests this month</h3>${clashes.length?`<p class="muted" style="margin-top:0;font-size:13px">“First right” is the booked event, or if neither is booked, whoever inquired first. Offer them the date before committing it to the other request.</p><div class="tbl-wrap"><table><thead><tr><th>Date</th><th>First right</th><th>Also wants it</th><th>Shared space</th></tr></thead><tbody>${clashes.map(([a,b])=>`<tr><td>${esc(fmtShort(a.date))}</td><td><button class="link" data-act="open-event" data-id="${esc(a.id)}">${esc(a.title)}</button> <span class="pill ${sc(a.status)}">${a.status}</span><div class="muted" style="font-size:12px">Inquired ${esc(fmtShort(inquiredOn(a)))}</div></td><td><button class="link" data-act="open-event" data-id="${esc(b.id)}">${esc(b.title)}</button> <span class="pill ${sc(b.status)}">${b.status}</span><div class="muted" style="font-size:12px">Inquired ${esc(fmtShort(inquiredOn(b)))}</div></td><td>${esc([...new Set([...(a.spaceIds||[]),...(b.spaceIds||[])])].map(spaceName).join(', '))}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted" style="margin:0">No overlapping events or requests this month.</p>'}</div>`;
 }
@@ -577,7 +617,7 @@ function renderDetail(){
     case 'emails':body=tabEmails(ev);break;
     default:body=tabDetails(ev,cap);
   }
-  return `${staleBanner()}<button class="link" data-act="back" style="margin-bottom:10px">‹ Back</button>
+  return `${staleBanner()}<button class="link desk-only" data-act="back" style="margin-bottom:10px">‹ Back</button>
   <div class="det-head"><div><div class="row"><h1>${esc(ev.title||'Untitled event')}</h1>
     <select id="f-status" data-status aria-label="Status" style="width:auto" ${S.readOnly?'disabled':''}>${STATUSES.map(s=>`<option ${s===ev.status?'selected':''}>${s}</option>`).join('')}</select><span class="pill ${sc(ev.status)}">${ev.status}</span></div>
     <div class="meta">${esc(fmtDate(ev.date))}${ev.start?' · '+esc(fmtTime(ev.start))+'–'+esc(fmtTime(ev.end)):''} · ${num(ev.guests)} guests · ${esc((ev.spaceIds||[]).map(spaceName).join(', ')||'No space chosen')} · ${esc(ev.client&&ev.client.name||'No contact')}</div></div>
@@ -1043,7 +1083,7 @@ document.addEventListener('click',e=>{
   if(mailAct(act,el,ev))return;
   if(act.startsWith('house-')){houseAction(act,el);return;}
   switch(act){
-    case 'nav':go(el.dataset.view);break;
+    case 'nav':S.moreOpen=false;go(el.dataset.view);break;
     case 'mail-test':sendTestMail();break;
     case 'cal-leads':S.calLeads=el.checked;render();break;
     case 'email-beo':emailBeo(S.eventId);break;
@@ -1078,7 +1118,8 @@ document.addEventListener('click',e=>{
     case 'sign-out':sb.auth.signOut().then(()=>location.reload());break;
     case 'copy-link':{const f=document.getElementById('client-link');if(!clientLink(S.eventId))return toast('The link appears once the event is saved.');copyText(f.value,()=>{f.select();toast('Select the link and copy it')},'Client link copied');break;}
     case 'copy-field':{const f=document.getElementById(el.dataset.field);copyText(f.value,()=>{f.select();toast('Select the text and copy it')},'Copied');break;}
-    case 'back':history.length>1?history.back():go('pipeline');break;
+    case 'back':goBack();break;
+    case 'more':S.moreOpen=!S.moreOpen;render();break;
     case 'new-event':{if(S.readOnly)return toast('You have view-only access.');const n=newEvent();logAct(n,'Event created');persistEvent(n);S.tab='details';go('event',n.id);setTimeout(()=>{const f=document.getElementById('f-title');if(f){f.focus();f.select()}},30);break;}
     case 'open-event':S.tab='details';go('event',el.dataset.id);break;
     case 'open-customer':S.custEdit=null;go('customer',el.dataset.key);break;
