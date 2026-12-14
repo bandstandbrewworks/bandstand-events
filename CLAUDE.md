@@ -81,6 +81,8 @@ The staff app replaces Tripleseat for private events.
 
 **Testing:** a Playwright harness serves `dist/` against a mocked Supabase (`mock.js`, plus `mock_house.js` for house events). It lived in the session workspace, not this repo, so recreate it if needed: route `https://mock.supabase.co/**` to fixture JSON and screenshot each view.
 
+**Phone layout (≤760px, end of `styles.css`):** the sidebar becomes a slim top bar (logo or ‹ Back on event/customer pages, + New) and a fixed bottom tab bar (Pipeline, Calendar, Events, House, More); More opens a sheet with the other sections, status and sign out (`phoneChrome` in app.js). Back uses `S.navStack`, filled by `go()` when an event or customer is opened (`goBack`). The calendar shows a day list (`calAgenda`, past days folded) instead of the month grid, with the key under "Key and filters". Tiles two per row, event tabs stick under the top bar, inputs 16px so iOS doesn't zoom. `body[data-view]` is set on render.
+
 **Gotchas we've hit**
 - Script load order matters. `house.js` once touched `S` before `app.js` defined it, so state init now lives in app.js.
 - Global `const` names collide across the plain scripts. Prefix new globals.
@@ -96,3 +98,4 @@ The staff app replaces Tripleseat for private events.
 - Booking & payments tab: step-by-step layout with a Next step bar, proposal email sent from the app, manual payment form behind a link. Migration `20261209b_booking_steps.sql` (applied).
 - House events → Google Calendar paced through `house_gcal_queue`: the trigger queues each change, `house_gcal_drain()` keeps at most 8 syncs in flight, settles responses, retries failures (6 tries), and runs every minute (pg_cron `house-gcal-drain`). Fixes repeating house events hitting Google's rate limit (Trivia w/Dan, 37 of 53 dates rejected). Migration `20261212_house_gcal_queue.sql` (applied).
 - Email tracking: outbound event emails show ✓ Opened (time, count, mail app), "Sent · not opened yet", ⏳ Delivery delayed or ⚠ Not delivered (bounce reason) on the Emails tab; a toast appears when a bounce comes in (realtime UPDATE on `private_event_emails`). The client's proposal page calls `pe_proposal_viewed` (staff signed in don't count) and the app shows 👁 Viewed proposal on Booking & payments and the Emails tab (`private_event_proposal_views`, realtime). Tracking image and bounce detection live in the Membership Manager (`/api/events-email/o/<token>`, `lib/events-email-bounce.ts`). Migration `20261212b_email_tracking.sql` (applied).
+- Phone layout: top bar with Back, bottom tab bar + More sheet, calendar day list, compact tiles, sticky event tabs.
