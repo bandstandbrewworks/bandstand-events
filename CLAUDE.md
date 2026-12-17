@@ -60,7 +60,7 @@ The staff app replaces Tripleseat for private events.
 
 **Serverless functions (`api/`)**
 - `lead-notify.js`: new-lead notification.
-- `beo-reminder.js`: BEO reminders.
+- `beo-reminder.js`: BEO reminders. Sends a formatted HTML email (`beoEmailHtml`: logo header, Open the BEO / Open the event buttons, details grid with tap-to-call, allergies first in red, timeline and food & beverage tables, setup/music/bar/kitchen/staffing boxes, money with balance due) plus a structured plain-text version. Logo: `public/logo-email.png` (PNG, since some mail apps don't show WebP). `_lib/mail.js` `send()` passes `html` to Gmail (memberships `/api/events-email/send`), Resend and SMTP.
 - `weekly-summary.js`: the Monday summary email. There's a Preview and an "Email me a test" button in Settings → Weekly summary. Admins can trigger it; the cron hook uses `WEEKLY_SUMMARY_SECRET`.
 - `payment-reminder.js`: client payment emails for Toast invoices. Staff path (Bearer): `{id, preview}` previews or sends the payment link and stamps `toast.linkSentAt`. Hook path (daily pg_cron `pe-pay-reminders`, 14:15 UTC, `x-hook-secret` = lead hook secret): one deposit reminder `payReminderDays` after the link if the deposit is still open, and one balance reminder when the balance due date is `payReminderDays` away. Stamps `payReminders.deposit` / `.balance` and logs to activity via `pe_payreminder_done`. Amounts use `core.js` `totals()`. Settings: `payReminderOn` (default off until Darby turns it on), `payReminderDays` (3).
 - `_lib/mail.js`: sending.
@@ -102,3 +102,4 @@ The staff app replaces Tripleseat for private events.
 - BEO on iPhone: Print / Save PDF builds a PDF and opens the share sheet (Print, Files, Messages).
 - BEO iPhone PDF now matches the laptop print (logo, layout, page breaks): html2canvas snapshot instead of a separate table layout; `public/vendor/html2canvas.min.js` added.
 - BEO Back button: Print BEO opens in place on iPhone with a sticky ‹ Back to event, so the phone never gets stuck on the BEO.
+- BEO reminder email reformatted: HTML layout like the printed BEO (allergies first, buttons, tables), cleaner plain-text fallback.
