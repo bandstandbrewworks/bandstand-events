@@ -14,8 +14,54 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.0/dist/umd/supabase.js"></script>
 <script src="/config.js"></script>
 <script src="/core.js"></script>
+<script src="/vendor/jspdf.umd.min.js"></script>
+<script src="/vendor/jspdf.plugin.autotable.min.js"></script>
 <script>
 const root=document.getElementById('root');
+// iPhone/iPad: print() does nothing when the app runs from the Home Screen or in an in-app browser,
+// so there the button makes a PDF of the BEO and opens the share sheet (Print, Save to Files, Messages…).
+const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let BEO_DATA=null;
+function beoPrint(){ if(IOS&&BEO_DATA&&window.jspdf)return beoSharePdf(BEO_DATA); window.print(); }
+function beoPdfDoc(P){
+  const {jsPDF}=window.jspdf, doc=new jsPDF({unit:'pt',format:'letter'});
+  const ev=P.event,cfg=P.settings,b=ev.beo||{},c=ev.client||{},W=doc.internal.pageSize.getWidth(),M=40;
+  const ink=[34,30,26],muted=[110,100,90],accent=[168,90,38];
+  doc.setFont('helvetica','bold');doc.setFontSize(18);doc.setTextColor(...ink);doc.text(String(ev.title||'Event'),M,52);
+  doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(...muted);
+  doc.text(`${cfg.venueName||'Bandstand Brew Works'} · Banquet Event Order`,M,68);
+  doc.text(String(ev.status||''),W-M,52,{align:'right'});
+  const lead=ev.status==='Lead'||ev.status==='Proposal Sent';
+  let y=80;
+  if(lead){doc.setTextColor(150,60,20);doc.setFont('helvetica','bold');doc.text('Lead only: this date is not booked yet.',M,y+6);y+=14;}
+  const opts=(startY,head)=>({startY,margin:{left:M,right:M},theme:'grid',styles:{fontSize:10,cellPadding:5,textColor:ink,lineColor:[220,214,206],valign:'top',overflow:'linebreak'},headStyles:{fillColor:accent,textColor:255,fontStyle:'bold'},head:head?[head]:undefined});
+  doc.autoTable({...opts(y+6),body:[
+    ['Date',fmtDate(ev.date,true)||'—','Time',`${fmtTime(ev.start)}–${fmtTime(ev.end)}`],
+    ['Guests',String(ev.guests||'—'),'Space',(ev.spaceNames||[]).join(', ')||'—'],
+    ['Type',ev.type||'—','Event manager',ev.owner||'—'],
+    ['Client',[c.name,c.company].filter(Boolean).join(', ')||'—','','']],
+    columnStyles:{0:{fontStyle:'bold',textColor:muted,cellWidth:70},2:{fontStyle:'bold',textColor:muted,cellWidth:85}}});
+  const section=(title,draw)=>{let sy=doc.lastAutoTable.finalY+18;if(sy>doc.internal.pageSize.getHeight()-80){doc.addPage();sy=50;}
+    doc.setFont('helvetica','bold');doc.setFontSize(12);doc.setTextColor(...accent);doc.text(title,M,sy);draw(sy+6);};
+  const tl=(b.timeline||[]).filter(r=>r&&(r.time||r.desc));
+  section('Timeline',sy=>doc.autoTable({...opts(sy),body:tl.length?tl.map(r=>[fmtTime(r.time)||'',r.desc||'']):[['','No timeline yet.']],columnStyles:{0:{fontStyle:'bold',cellWidth:70}}}));
+  const items=ev.items||[];
+  section('Food & beverage',sy=>doc.autoTable({...opts(sy),body:items.length?items.map(i=>[String(qtyLabel(i.qty)).replace(/<[^>]+>/g,''),i.name+(i.desc?'\n'+i.desc:''),i.category||'']):[['','No menu items yet.','']],columnStyles:{0:{halign:'right',cellWidth:44},2:{cellWidth:110,textColor:muted}}}));
+  for(const [t,v] of [['Setup / floor plan',b.setup],['Music / stage / AV',b.music],['Bar',b.bar],['Kitchen',b.kitchen],['Allergies & dietary',b.allergies],['Staffing',b.staffing]])
+    if(v)section(t,sy=>doc.autoTable({...opts(sy),body:[[String(v)]]}));
+  const n=doc.internal.getNumberOfPages();
+  for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...muted);
+    doc.text(`Printed ${new Date().toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})} · page ${i} of ${n}`,M,doc.internal.pageSize.getHeight()-24);}
+  return doc;
+}
+async function beoSharePdf(P){
+  const doc=beoPdfDoc(P), name=`BEO ${String(P.event.title||'Event').replace(/[^\w .-]+/g,'').trim()} ${P.event.date||''}.pdf`.replace(/\s+/g,' ');
+  const file=new File([doc.output('blob')],name,{type:'application/pdf'});
+  try{ if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return;} }
+  catch(e){ if(e&&e.name==='AbortError')return; }
+  // No share sheet: open the PDF itself (iPhone's PDF view has its own Share > Print).
+  const url=URL.createObjectURL(file); location.href=url;
+}
 const token=new URLSearchParams(location.search).get('t')||'';
 const block=(h,v)=>v?`<section><h3>${h}</h3><div style="white-space:pre-line">${esc(v)}</div></section>`:'';
 function render(P){
@@ -26,7 +72,7 @@ function render(P){
   const tl=(b.timeline||[]).filter(r=>r&&(r.time||r.desc));
   root.innerHTML=`
   <div class="sheet-head"><div><img class="doc-logo" src="${logoUrl(cfg)}" alt="${esc(cfg.venueName)}"><div class="tagline">${esc(cfg.tagline)}</div><div class="muted">Banquet Event Order</div></div>
-    <div style="text-align:right"><b>${esc(ev.title||'')}</b><div><span class="pill ${sc(ev.status)}">${esc(ev.status||'')}</span></div><button class="btn sm no-print" style="margin-top:8px" onclick="print()">Print</button></div></div>
+    <div style="text-align:right"><b>${esc(ev.title||'')}</b><div><span class="pill ${sc(ev.status)}">${esc(ev.status||'')}</span></div><button class="btn sm no-print" style="margin-top:8px" onclick="beoPrint()">${IOS?'Print / Save PDF':'Print'}</button></div></div>
   ${lead?'<p class="flag warn" style="display:inline-block">Lead only: this date is not booked yet.</p>':''}
   <div class="kv"><div><span>Date</span>${esc(fmtDate(ev.date,true))}</div><div><span>Time</span>${esc(fmtTime(ev.start))}–${esc(fmtTime(ev.end))}</div><div><span>Guests</span>${num(ev.guests)}</div><div><span>Space</span>${esc((ev.spaceNames||[]).join(', ')||'—')}</div><div><span>Type</span>${esc(ev.type||'—')}</div><div><span>Event manager</span>${esc(ev.owner||'—')}</div><div><span>Client</span>${esc([c.name,c.company].filter(Boolean).join(', ')||'—')}</div></div>
   <section><h3>Timeline</h3>${tl.length?`<table><tbody>${tl.map(r=>`<tr><td style="width:110px"><b>${esc(fmtTime(r.time))}</b></td><td>${esc(r.desc||'')}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No timeline yet.</p>'}</section>
@@ -38,8 +84,9 @@ function render(P){
   const sb=supa();
   if(!sb||!/^[0-9a-f-]{36}$/i.test(token)){render(null);return;}
   const {data,error}=await sb.rpc('pe_get_beo',{p_token:token});
-  render(error?null:data);
-  if(data&&new URLSearchParams(location.search).get('print')==='1')setTimeout(()=>print(),400);
+  BEO_DATA=error?null:data;
+  render(BEO_DATA);
+  if(data&&!IOS&&new URLSearchParams(location.search).get('print')==='1')setTimeout(()=>print(),400);
 })();
 </script>
 </body>
