@@ -26,7 +26,7 @@ function mailer() {
 }
 const fromName = () => process.env.EMAIL_FROM_NAME || 'Bandstand Brew Works Events';
 
-async function send({ to, subject, text, replyTo, eventId }, m) {
+async function send({ to, subject, text, html, replyTo, eventId }, m) {
   m = m || await pickMailer();
   if (!m) throw new Error('Email sending is not set up yet');
   const clean = s => String(s || '').replace(/[\r\n]+/g, ' ').trim();
@@ -34,7 +34,7 @@ async function send({ to, subject, text, replyTo, eventId }, m) {
     const r = await fetch(`${MEMBERSHIPS_URL}/api/events-email/send`, {
       method: 'POST',
       headers: { 'x-mail-secret': process.env.MEMBERSHIPS_MAIL_SECRET, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to, subject: clean(subject), text, replyTo: replyTo || '', fromName: fromName(), eventId: eventId || undefined })
+      body: JSON.stringify({ to, subject: clean(subject), text, html: html || undefined, replyTo: replyTo || '', fromName: fromName(), eventId: eventId || undefined })
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Gmail send failed (' + r.status + ')');
@@ -44,7 +44,7 @@ async function send({ to, subject, text, replyTo, eventId }, m) {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: `${fromName()} <${m.from}>`, to: [to], subject: clean(subject), text, reply_to: replyTo || undefined })
+      body: JSON.stringify({ from: `${fromName()} <${m.from}>`, to: [to], subject: clean(subject), text, html: html || undefined, reply_to: replyTo || undefined })
     });
     if (!r.ok) throw new Error('Resend ' + r.status + ': ' + (await r.text()).slice(0, 200));
     return;
@@ -55,7 +55,7 @@ async function send({ to, subject, text, replyTo, eventId }, m) {
     host: process.env.SMTP_HOST || 'smtp.gmail.com', port, secure: port === 465,
     auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
   });
-  await t.sendMail({ from: { name: fromName(), address: m.from }, to, subject: clean(subject), text, replyTo: replyTo || undefined });
+  await t.sendMail({ from: { name: fromName(), address: m.from }, to, subject: clean(subject), text, html: html || undefined, replyTo: replyTo || undefined });
 }
 
 async function rpc(name, args, token) {
