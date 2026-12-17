@@ -48,7 +48,7 @@ The staff app replaces Tripleseat for private events.
   - reports, settings
 - `/inquiry`: the public website inquiry form. Each submission becomes a Lead.
 - `/proposal?t=…`: the client's private proposal page (review, sign, then pay via the Toast invoice link).
-- `beo.html`: the clean, printable BEO page. On iPhone/iPad the button is "Print / Save PDF": `print()` does nothing in Home Screen apps and in-app browsers there, so it builds a PDF with jsPDF + autotable (`beoPdfDoc`) and opens the share sheet (`navigator.share` with the file; falls back to opening the PDF). `?print=1` auto-prints on desktop only.
+- `beo.html`: the clean, printable BEO page. On iPhone/iPad the button is "Print / Save PDF": `print()` does nothing in Home Screen apps and in-app browsers there, so it snapshots the sheet with the print styles at letter width (html2canvas, `beoPdfDoc`, built in the background after load), cuts it into letter pages at row/section boundaries, makes a PDF with jsPDF and opens the share sheet (`navigator.share` with the file; falls back to opening the PDF). `?print=1` auto-prints on desktop only.
 
 **Front-end files (`public/`)**
 - `core.js`: Supabase client and helpers.
@@ -100,3 +100,4 @@ The staff app replaces Tripleseat for private events.
 - Email tracking: outbound event emails show ✓ Opened (time, count, mail app), "Sent · not opened yet", ⏳ Delivery delayed or ⚠ Not delivered (bounce reason) on the Emails tab; a toast appears when a bounce comes in (realtime UPDATE on `private_event_emails`). The client's proposal page calls `pe_proposal_viewed` (staff signed in don't count) and the app shows 👁 Viewed proposal on Booking & payments and the Emails tab (`private_event_proposal_views`, realtime). Tracking image and bounce detection live in the Membership Manager (`/api/events-email/o/<token>`, `lib/events-email-bounce.ts`). Migration `20261212b_email_tracking.sql` (applied).
 - Phone layout: top bar with Back, bottom tab bar + More sheet, calendar day list, compact tiles, sticky event tabs.
 - BEO on iPhone: Print / Save PDF builds a PDF and opens the share sheet (Print, Files, Messages).
+- BEO iPhone PDF now matches the laptop print (logo, layout, page breaks): html2canvas snapshot instead of a separate table layout; `public/vendor/html2canvas.min.js` added.

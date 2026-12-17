@@ -8,6 +8,10 @@
 <link rel="icon" href="/logo.webp">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
+<style>
+.beo-snap{background:#fff!important;border:0!important;padding:0!important;max-width:none!important;border-radius:0!important}
+.beo-snap .no-print{display:none!important}
+</style>
 </head>
 <body class="public-page">
 <div class="public-wrap" style="max-width:940px"><div id="root" class="sheet"><p class="muted">Loading the BEO…</p></div></div>
@@ -15,47 +19,54 @@
 <script src="/config.js"></script>
 <script src="/core.js"></script>
 <script src="/vendor/jspdf.umd.min.js"></script>
-<script src="/vendor/jspdf.plugin.autotable.min.js"></script>
+<script src="/vendor/html2canvas.min.js"></script>
 <script>
 const root=document.getElementById('root');
 // iPhone/iPad: print() does nothing when the app runs from the Home Screen or in an in-app browser,
 // so there the button makes a PDF of the BEO and opens the share sheet (Print, Save to Files, Messages…).
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let BEO_DATA=null;
-function beoPrint(){ if(IOS&&BEO_DATA&&window.jspdf)return beoSharePdf(BEO_DATA); window.print(); }
-function beoPdfDoc(P){
-  const {jsPDF}=window.jspdf, doc=new jsPDF({unit:'pt',format:'letter'});
-  const ev=P.event,cfg=P.settings,b=ev.beo||{},c=ev.client||{},W=doc.internal.pageSize.getWidth(),M=40;
-  const ink=[34,30,26],muted=[110,100,90],accent=[168,90,38];
-  doc.setFont('helvetica','bold');doc.setFontSize(18);doc.setTextColor(...ink);doc.text(String(ev.title||'Event'),M,52);
-  doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(...muted);
-  doc.text(`${cfg.venueName||'Bandstand Brew Works'} · Banquet Event Order`,M,68);
-  doc.text(String(ev.status||''),W-M,52,{align:'right'});
-  const lead=ev.status==='Lead'||ev.status==='Proposal Sent';
-  let y=80;
-  if(lead){doc.setTextColor(150,60,20);doc.setFont('helvetica','bold');doc.text('Lead only: this date is not booked yet.',M,y+6);y+=14;}
-  const opts=(startY,head)=>({startY,margin:{left:M,right:M},theme:'grid',styles:{fontSize:10,cellPadding:5,textColor:ink,lineColor:[220,214,206],valign:'top',overflow:'linebreak'},headStyles:{fillColor:accent,textColor:255,fontStyle:'bold'},head:head?[head]:undefined});
-  doc.autoTable({...opts(y+6),body:[
-    ['Date',fmtDate(ev.date,true)||'—','Time',`${fmtTime(ev.start)}–${fmtTime(ev.end)}`],
-    ['Guests',String(ev.guests||'—'),'Space',(ev.spaceNames||[]).join(', ')||'—'],
-    ['Type',ev.type||'—','Event manager',ev.owner||'—'],
-    ['Client',[c.name,c.company].filter(Boolean).join(', ')||'—','','']],
-    columnStyles:{0:{fontStyle:'bold',textColor:muted,cellWidth:70},2:{fontStyle:'bold',textColor:muted,cellWidth:85}}});
-  const section=(title,draw)=>{let sy=doc.lastAutoTable.finalY+18;if(sy>doc.internal.pageSize.getHeight()-80){doc.addPage();sy=50;}
-    doc.setFont('helvetica','bold');doc.setFontSize(12);doc.setTextColor(...accent);doc.text(title,M,sy);draw(sy+6);};
-  const tl=(b.timeline||[]).filter(r=>r&&(r.time||r.desc));
-  section('Timeline',sy=>doc.autoTable({...opts(sy),body:tl.length?tl.map(r=>[fmtTime(r.time)||'',r.desc||'']):[['','No timeline yet.']],columnStyles:{0:{fontStyle:'bold',cellWidth:70}}}));
-  const items=ev.items||[];
-  section('Food & beverage',sy=>doc.autoTable({...opts(sy),body:items.length?items.map(i=>[String(qtyLabel(i.qty)).replace(/<[^>]+>/g,''),i.name+(i.desc?'\n'+i.desc:''),i.category||'']):[['','No menu items yet.','']],columnStyles:{0:{halign:'right',cellWidth:44},2:{cellWidth:110,textColor:muted}}}));
-  for(const [t,v] of [['Setup / floor plan',b.setup],['Music / stage / AV',b.music],['Bar',b.bar],['Kitchen',b.kitchen],['Allergies & dietary',b.allergies],['Staffing',b.staffing]])
-    if(v)section(t,sy=>doc.autoTable({...opts(sy),body:[[String(v)]]}));
-  const n=doc.internal.getNumberOfPages();
-  for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...muted);
-    doc.text(`Printed ${new Date().toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})} · page ${i} of ${n}`,M,doc.internal.pageSize.getHeight()-24);}
-  return doc;
+let BEO_PDF=null; // built in the background on iPhone so the share sheet opens straight from the tap
+function beoPrint(){ if(IOS&&BEO_DATA&&window.jspdf&&window.html2canvas)return beoSharePdf(BEO_DATA); window.print(); }
+// Snapshot of the page exactly as it prints on a laptop: the same sheet, logo and layout, laid out at
+// letter width with the print styles applied, then cut into letter pages between rows and sections.
+async function beoPdfDoc(){
+  const {jsPDF}=window.jspdf, PW=816, PH=1056, MX=48, MY=48;   // letter at 96 px/in, half-inch margins
+  const cw=PW-2*MX, ch=PH-2*MY;
+  const host=document.createElement('div');
+  host.style.cssText=`position:fixed;left:-10000px;top:0;width:${cw}px;background:#fff`;
+  const sheet=root.cloneNode(true);
+  sheet.classList.add('beo-snap');
+  host.appendChild(sheet);document.body.appendChild(host);
+  try{
+    await Promise.all([...host.querySelectorAll('img')].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r})));
+    if(document.fonts&&document.fonts.ready)await document.fonts.ready;
+    const scale=2, canvas=await html2canvas(sheet,{scale,backgroundColor:'#ffffff',useCORS:true,logging:false,windowWidth:cw});
+    // Page breaks: the bottoms of rows, headings, sections and detail boxes, so nothing is cut in half.
+    const top=sheet.getBoundingClientRect().top;
+    const stops=[...sheet.querySelectorAll('tr,section,h3,.kv,.sheet-head,p,.flag')].map(e=>Math.round(e.getBoundingClientRect().bottom-top)).sort((x,y)=>x-y);
+    const total=Math.round(sheet.getBoundingClientRect().height);
+    const doc=new jsPDF({unit:'px',format:[PW,PH],hotfixes:['px_scaling']});
+    let y=0,page=0;
+    while(y<total-1){
+      let end=Math.min(y+ch,total);
+      if(end<total){const fit=stops.filter(s=>s>y+40&&s<=y+ch);if(fit.length)end=fit[fit.length-1];}
+      const h=end-y, slice=document.createElement('canvas');
+      slice.width=canvas.width;slice.height=Math.ceil(h*scale);
+      slice.getContext('2d').drawImage(canvas,0,Math.floor(y*scale),canvas.width,slice.height,0,0,canvas.width,slice.height);
+      if(page++)doc.addPage([PW,PH]);
+      doc.addImage(slice.toDataURL('image/jpeg',0.92),'JPEG',MX,MY,cw,h);
+      y=end;
+    }
+    return doc;
+  }finally{host.remove();}
 }
 async function beoSharePdf(P){
-  const doc=beoPdfDoc(P), name=`BEO ${String(P.event.title||'Event').replace(/[^\w .-]+/g,'').trim()} ${P.event.date||''}.pdf`.replace(/\s+/g,' ');
+  const btn=document.querySelector('[onclick="beoPrint()"]'),label=btn&&btn.textContent;
+  if(!BEO_PDF){BEO_PDF=beoPdfDoc();}
+  if(btn){btn.textContent='Preparing PDF…';btn.disabled=true;}
+  let doc;try{doc=await BEO_PDF;}finally{if(btn){btn.textContent=label;btn.disabled=false;}}
+  const name=`BEO ${String(P.event.title||'Event').replace(/[^\w .-]+/g,'').trim()} ${P.event.date||''}.pdf`.replace(/\s+/g,' ');
   const file=new File([doc.output('blob')],name,{type:'application/pdf'});
   try{ if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return;} }
   catch(e){ if(e&&e.name==='AbortError')return; }
@@ -86,6 +97,7 @@ function render(P){
   const {data,error}=await sb.rpc('pe_get_beo',{p_token:token});
   BEO_DATA=error?null:data;
   render(BEO_DATA);
+  if(IOS&&BEO_DATA&&window.html2canvas)setTimeout(()=>{BEO_PDF=beoPdfDoc();BEO_PDF.catch(()=>{BEO_PDF=null});},600);
   if(data&&!IOS&&new URLSearchParams(location.search).get('print')==='1')setTimeout(()=>print(),400);
 })();
 </script>
