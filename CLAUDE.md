@@ -48,7 +48,7 @@ The staff app replaces Tripleseat for private events.
   - reports, settings
 - `/inquiry`: the public website inquiry form. Each submission becomes a Lead.
 - `/proposal?t=…`: the client's private proposal page (review, sign, then pay via the Toast invoice link).
-- `beo.html`: the clean, printable BEO page. On iPhone/iPad the button is "Print / Save PDF": `print()` does nothing in Home Screen apps and in-app browsers there, so it snapshots the sheet with the print styles at letter width (html2canvas, `beoPdfDoc`, built in the background after load), cuts it into letter pages at row/section boundaries, makes a PDF with jsPDF and opens the share sheet (`navigator.share` with the file; falls back to opening the PDF). `?print=1` auto-prints on desktop only.
+- `beo.html`: the clean, printable BEO page. On iPhone/iPad the button is "Print / Save PDF": `print()` does nothing in Home Screen apps and in-app browsers there, so it snapshots the sheet with the print styles at letter width (html2canvas, `beoPdfDoc`, built in the background after load), cuts it into letter pages at row/section boundaries, makes a PDF with jsPDF and opens the share sheet (`navigator.share` with the file; falls back to opening the PDF). `?print=1` auto-prints on desktop only. The app's Print BEO adds `&from=<event id>`, which shows a sticky "‹ Back to event" button (closes the pop-up on desktop, returns to `/#event-<id>` otherwise); on iPhone/iPad the app opens the BEO in the same window because a pop-up there has no way back. The no-share fallback opens the PDF in a new view instead of replacing the page.
 
 **Front-end files (`public/`)**
 - `core.js`: Supabase client and helpers.
@@ -101,3 +101,4 @@ The staff app replaces Tripleseat for private events.
 - Phone layout: top bar with Back, bottom tab bar + More sheet, calendar day list, compact tiles, sticky event tabs.
 - BEO on iPhone: Print / Save PDF builds a PDF and opens the share sheet (Print, Files, Messages).
 - BEO iPhone PDF now matches the laptop print (logo, layout, page breaks): html2canvas snapshot instead of a separate table layout; `public/vendor/html2canvas.min.js` added.
+- BEO Back button: Print BEO opens in place on iPhone with a sticky ‹ Back to event, so the phone never gets stuck on the BEO.

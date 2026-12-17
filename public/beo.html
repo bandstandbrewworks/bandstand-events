@@ -11,6 +11,8 @@
 <style>
 .beo-snap{background:#fff!important;border:0!important;padding:0!important;max-width:none!important;border-radius:0!important}
 .beo-snap .no-print{display:none!important}
+.beo-back{display:inline-flex;align-items:center;margin:0 0 12px;font-size:16px;font-weight:700;padding:10px 16px;min-height:44px;position:sticky;top:calc(8px + env(safe-area-inset-top));z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+@media print{.beo-back{display:none!important}}
 </style>
 </head>
 <body class="public-page">
@@ -26,6 +28,14 @@ const root=document.getElementById('root');
 // so there the button makes a PDF of the BEO and opens the share sheet (Print, Save to Files, Messages…).
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let BEO_DATA=null;
+// Opened from the app (?from=<event id>): show a Back / Close button so the phone never gets stuck here.
+const FROM=new URLSearchParams(location.search).get('from')||'';
+function beoBack(){
+  if(window.opener&&!window.opener.closed){window.close();return;}
+  location.href='/#event-'+encodeURIComponent(FROM);
+}
+// Shown before the BEO loads, so it's there even if loading is slow or fails.
+if(FROM){const b=document.createElement('button');b.className='btn no-print beo-back';b.textContent='‹ Back to event';b.onclick=beoBack;root.parentNode.insertBefore(b,root);}
 let BEO_PDF=null; // built in the background on iPhone so the share sheet opens straight from the tap
 function beoPrint(){ if(IOS&&BEO_DATA&&window.jspdf&&window.html2canvas)return beoSharePdf(BEO_DATA); window.print(); }
 // Snapshot of the page exactly as it prints on a laptop: the same sheet, logo and layout, laid out at
@@ -70,8 +80,9 @@ async function beoSharePdf(P){
   const file=new File([doc.output('blob')],name,{type:'application/pdf'});
   try{ if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return;} }
   catch(e){ if(e&&e.name==='AbortError')return; }
-  // No share sheet: open the PDF itself (iPhone's PDF view has its own Share > Print).
-  const url=URL.createObjectURL(file); location.href=url;
+  // No share sheet: open the PDF in a new view (it has its own Share > Print) without leaving this page.
+  const url=URL.createObjectURL(file);
+  if(!window.open(url,'_blank')){const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();}
 }
 const token=new URLSearchParams(location.search).get('t')||'';
 const block=(h,v)=>v?`<section><h3>${h}</h3><div style="white-space:pre-line">${esc(v)}</div></section>`:'';

@@ -1107,8 +1107,11 @@ document.addEventListener('click',e=>{
     case 'rep-pdf':reportDownload('pdf',el.dataset.sec);break;
     case 'rep-more':S.repExpand=S.repExpand===el.dataset.sec?'':el.dataset.sec;render();break;
     case 'print-beo':{const id=S.eventId;if(!beoLink(id)){toast('Saving… try again in a second');break;}
+      const l=()=>beoLink(id)+'&print=1&from='+encodeURIComponent(id);
+      // iPhone/iPad: open the BEO in the same window (a pop-up there has no way back); its ‹ Back returns here.
+      if(/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){(chains['ev:'+id]||Promise.resolve()).then(()=>{location.href=l()});break;}
       const w=window.open('about:blank','_blank'); // open now so the browser doesn't block it
-      (chains['ev:'+id]||Promise.resolve()).then(()=>{const l=beoLink(id)+'&print=1';if(w)w.location.href=l;else location.href=l;});break;}
+      (chains['ev:'+id]||Promise.resolve()).then(()=>{if(w)w.location.href=l();else location.href=l();});break;}
     case 'copy-beo-link':{const l=beoLink(S.eventId);if(l&&navigator.clipboard)navigator.clipboard.writeText(l).then(()=>toast('BEO link copied'),()=>toast(l));else toast(l);break;}
     case 'gmail-connect':gmailConnect();break;
     case 'gmail-disconnect':gmailDisconnect();break;
