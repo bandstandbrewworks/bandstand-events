@@ -1185,8 +1185,19 @@ document.addEventListener('input',e=>{if(e.target.classList&&e.target.classList.
   if(e.target.dataset.ui==='menuQ'){S.menuQ=e.target.value;scheduleRender();}
   if(e.target.dataset.cedit&&S.custEdit&&e.target.type!=='radio'){S.custEdit[e.target.dataset.cedit]=e.target.value;}
   if(e.target.dataset.house&&S.houseEdit&&e.target.type!=='checkbox'&&e.target.tagName!=='SELECT'){S.houseEdit[e.target.dataset.house]=e.target.value;}});
+/* Typed dates: browsers fire 'change' as soon as the first year digit makes a valid
+   date (year 0002), and saving re-renders the page mid-typing. While a date box has
+   focus, hold the change and apply it when the person leaves the box. */
 document.addEventListener('change',e=>{
   const t=e.target;
+  if(t.type==='date'&&document.activeElement===t){t.dataset.pendingDate='1';return;}
+  onFieldChange(t);
+});
+document.addEventListener('focusout',e=>{
+  const t=e.target;
+  if(t&&t.type==='date'&&t.dataset&&t.dataset.pendingDate){delete t.dataset.pendingDate;onFieldChange(t);}
+});
+function onFieldChange(t){
   if(t.dataset.house||t.dataset.houseRoom){houseInput(t);return;}
   if(t.hasAttribute('data-logo')&&t.files&&t.files[0]&&S.draft){readLogo(t.files[0]);return;}
   if(t.hasAttribute('data-import')&&t.files&&t.files[0]){readImportFile(t.files[0]);return;}
@@ -1206,7 +1217,7 @@ document.addEventListener('change',e=>{
   }
   if(t.dataset.sbind&&S.draft){delete t.dataset.dirty;let v=t.type==='checkbox'?t.checked:t.value;if(t.dataset.type==='num')v=num(v);setPath(S.draft,t.dataset.sbind,v);scheduleRender();return;}
   if(t.dataset.slist&&S.draft){delete t.dataset.dirty;S.draft[t.dataset.slist]=linesFrom(t.value);scheduleRender();return;}
-});
+}
 document.addEventListener('submit',e=>{
   const f=e.target; e.preventDefault(); if(S.readOnly&&f.dataset.form!=='login')return;
   const fd=Object.fromEntries(new FormData(f).entries());
