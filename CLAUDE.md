@@ -104,3 +104,4 @@ The staff app replaces Tripleseat for private events.
 - BEO Back button: Print BEO opens in place on iPhone with a sticky ‹ Back to event, so the phone never gets stuck on the BEO.
 - BEO reminder email reformatted: HTML layout like the printed BEO (allergies first, buttons, tables), cleaner plain-text fallback.
 - BEO reminder email leaves out blank fields and empty sections.
+- Typed dates: a date box no longer saves (and re-renders) while it has focus. Browsers fire `change` at the first year digit (year 0002), which knocked the cursor out mid-typing. The change is held (`data-pending-date`) and applied on `focusout` through `onFieldChange`; calendar-picker changes made while the box isn't focused still save at once.
